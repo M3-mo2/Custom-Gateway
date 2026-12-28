@@ -55,6 +55,7 @@ AR: dict[str, str] = {
     "menu.dashboard": "📊 لوحة المعلومات",
     "menu.admins": "👮 المشرفون",
     "menu.gateway_info": "🌐 معلومات البوابة",
+    "menu.backup": "📦 نسخة احتياطية",
     "menu.language": "🌐 اللغة / Language",
     "menu.welcome_title": "🤖 <b>لوحة تحكم بوابة الذكاء الاصطناعي</b>",
     "menu.welcome_body": (
@@ -235,6 +236,9 @@ AR: dict[str, str] = {
     "title.add_models": "🧠 <b>إضافة نماذج</b>",
     "title.add_admin": "👮 <b>إضافة مشرف</b>",
     "title.delete_provider_confirm": "🗑 <b>حذف المزود؟</b>",
+    "title.backup": "📦 <b>نسخة احتياطية من قاعدة البيانات</b>",
+    "title.backup_ready": "📦 <b>نسخة احتياطية</b> — {filename}",
+    "title.backup_scheduled": "⏰ <b>نسخة احتياطية تلقائية</b>",
 
     # ── field labels ──────────────────────────────────────────
     "field.status": "الحالة: {value}",
@@ -247,6 +251,15 @@ AR: dict[str, str] = {
     "field.models": "🧠 النماذج: {active}/{total} نشط",
     "field.created": "🕒 تاريخ الإنشاء: {value}",
     "field.rr_cursor": "🔄 مؤشر الدوري: {value}",
+    "field.backup_time": "🕒 وقت النسخة: {value}",
+    "field.backup_size": "📦 الحجم: {value}",
+    "field.backup_stats": (
+        "📊 قاعدة البيانات: {providers} مزود · {keys} مفتاح نشط · "
+        "{models} نموذج · {proxies} بروكسي · {gateway_keys} مفتاح بوابة"
+    ),
+    "field.backup_interval": "⏰ الجدول: كل {hours} ساعة",
+    "field.backup_status": "⚙️ النسخ التلقائي: {value}",
+    "field.backup_last": "🕒 آخر نسخة: {value}",
     "field.name": "الاسم: {value}",
     "field.provider": "المزود: {value}",
     "field.label": "التسمية: {value}",
@@ -466,6 +479,33 @@ AR: dict[str, str] = {
         "معرّف تيليجرام الخاص بك: {id}"
     ),
     "text.admin_denied_alert": "🚫 تم رفض الوصول.",
+
+    # ── backup ────────────────────────────────────────────────
+    "text.backup_intro": (
+        "نسخة متسقة من قاعدة بيانات SQLite، مأخوذة عبر واجهة النسخ الاحتياطي "
+        "المباشر أثناء عمل البوابة."
+    ),
+    "text.backup_delivered": (
+        "تم إرسال نسخة قاعدة البيانات إليك كملف، وحُذفت النسخة المؤقتة من الخادم."
+    ),
+    "text.backup_scheduled": "تُرسل نسخة احتياطية تلقائية إلى المشرف الأعلى كل {hours} ساعة.",
+    "text.backup_disabled": "النسخ الاحتياطي التلقائي معطّل (BACKUP_ENABLED=false).",
+    "text.backup_manual_hint": "اضغط 📦 نسخة احتياطية في أي وقت لإنشاء نسخة جديدة.",
+    "text.backup_failed": (
+        "❌ <b>فشل النسخ الاحتياطي.</b>\n{error}\n\nلم تُلمس قاعدة البيانات."
+    ),
+    "text.backup_caption": (
+        "📦 <b>نسخة احتياطية من قاعدة البيانات</b>\n"
+        "🕒 وقت النسخة: {time}\n"
+        "📦 الحجم: {size}\n"
+        "📊 قاعدة البيانات: {providers} مزود · {keys} مفتاح نشط · "
+        "{models} نموذج · {proxies} بروكسي · {gateway_keys} مفتاح بوابة"
+    ),
+    "text.backup_caption_scheduled": "⏰ <b>نسخة احتياطية تلقائية</b>",
+    "text.backup_caption_manual": "👤 <b>نسخة احتياطية يدوية</b>",
+    "alert.backup_sent": "📦 تم إرسال النسخة الاحتياطية",
+    "alert.backup_failed": "❌ فشل النسخ الاحتياطي",
+    "alert.backup_working": "⏳ جاري إنشاء النسخة…",
 
     # ── units / misc ──────────────────────────────────────────
     "unit.ms": "{value} مللي ثانية",

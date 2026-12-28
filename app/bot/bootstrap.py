@@ -21,6 +21,7 @@ BOT_COMMANDS = [
     BotCommand(command="start", description="Open the control panel"),
     BotCommand(command="menu", description="Show the main menu"),
     BotCommand(command="dashboard", description="Live usage dashboard"),
+    BotCommand(command="backup", description="Download a database backup"),
     BotCommand(command="help", description="How this bot works"),
     BotCommand(command="cancel", description="Cancel the current step"),
 ]

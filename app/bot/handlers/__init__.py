@@ -6,6 +6,7 @@ from aiogram import Router
 
 from app.bot.handlers import (
     admins,
+    backup,
     gateway_keys,
     keys,
     models,
@@ -23,6 +24,9 @@ def build_root_router() -> Router:
     fallback message handler in ``navigation``.
     """
     root = Router(name="root")
+    # ``backup`` must come before ``navigation``: that router ends with a
+    # catch-all text handler which would otherwise swallow /backup.
+    root.include_router(backup.router)
     root.include_router(navigation.router)
     root.include_router(providers.router)
     root.include_router(keys.router)

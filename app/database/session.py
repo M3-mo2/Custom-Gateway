@@ -46,6 +46,18 @@ def _get_write_lock() -> asyncio.Lock:
     return _write_lock
 
 
+@asynccontextmanager
+async def lock_for_backup() -> AsyncIterator[None]:
+    """Hold the application write lock while a snapshot is being copied.
+
+    The SQLite Online Backup API is already consistent on its own, but taking
+    the same lock the writers use keeps a backup from interleaving with a
+    long write transaction.
+    """
+    async with _get_write_lock():
+        yield
+
+
 def _configure_sqlite(dbapi_connection, _connection_record) -> None:
     """Apply per-connection SQLite pragmas (WAL, foreign keys, busy timeout)."""
     cursor = dbapi_connection.cursor()

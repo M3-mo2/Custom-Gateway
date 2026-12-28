@@ -893,3 +893,74 @@ def provider_unbind_result_text(
 
 def proxy_assign_result_text(ok: bool, message: str, lang: str = "en") -> str:
     return ("✅ " if ok else "⚠️ ") + _esc(message)
+
+
+# ── database backup ───────────────────────────────────────────
+def backup_menu_text(lang: str = "en") -> str:
+    """Body of the 📦 Backup screen."""
+    enabled = settings.backup_enabled
+    hours = _format_hours(settings.backup_interval_hours)
+    return "\n".join(
+        [
+            t("title.backup", lang),
+            _sep(lang),
+            t("text.backup_intro", lang),
+            "",
+            t(
+                "field.backup_status",
+                lang,
+                value=t("status.enabled" if enabled else "status.disabled", lang),
+            ),
+            t("field.backup_interval", lang, hours=ltr(hours)),
+            "",
+            t("text.backup_manual_hint", lang),
+        ]
+    )
+
+
+def backup_caption_text(
+    *,
+    created_at: datetime,
+    size_text: str,
+    stats,
+    manual: bool = True,
+    lang: str = "en",
+) -> str:
+    """Caption attached to the uploaded ``.db`` file.
+
+    ``stats`` is a :class:`app.core.backup.DatabaseStats` (or any object with
+    the same attributes). Every dynamic value is isolated so the caption keeps
+    its layout in Arabic.
+    """
+    heading = t(
+        "text.backup_caption_manual" if manual else "text.backup_caption_scheduled",
+        lang,
+    )
+    return "\n".join(
+        [
+            heading,
+            _sep(lang),
+            t("field.backup_time", lang, value=_fmt_dt(created_at, lang)),
+            t("field.backup_size", lang, value=ltr(size_text)),
+            t(
+                "field.backup_stats",
+                lang,
+                providers=ltr(stats.providers),
+                keys=ltr(stats.active_keys),
+                models=ltr(stats.models),
+                proxies=ltr(stats.proxies),
+                gateway_keys=ltr(stats.gateway_keys),
+            ),
+        ]
+    )
+
+
+def backup_failed_text(error: str, lang: str = "en") -> str:
+    """Error reply when the snapshot could not be produced or delivered."""
+    return t("text.backup_failed", lang, error=code(error))
+
+
+def _format_hours(value: float) -> str:
+    """Render an interval in hours without a trailing ``.0``."""
+    number = float(value)
+    return str(int(number)) if number.is_integer() else f"{number:g}"
