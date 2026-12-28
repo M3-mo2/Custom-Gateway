@@ -98,6 +98,16 @@ class Settings(BaseSettings):
     )
     max_retry_attempts: int = Field(default=5, alias="MAX_RETRY_ATTEMPTS")
 
+    # ── Backups ───────────────────────────────────────────────
+    #: Whether the 24-hour automatic database backup runs.
+    backup_enabled: bool = Field(default=True, alias="BACKUP_ENABLED")
+    #: Hours between automatic backups (24 = once a day).
+    backup_interval_hours: float = Field(
+        default=24.0, alias="BACKUP_INTERVAL_HOURS"
+    )
+    #: Directory for temporary snapshots; empty = system temp dir.
+    backup_dir: str = Field(default="", alias="BACKUP_DIR")
+
     # ── Logging ───────────────────────────────────────────────
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
@@ -124,6 +134,16 @@ class Settings(BaseSettings):
     @classmethod
     def _default_database_path(cls, v: str) -> str:
         return (v or "").strip() or DEFAULT_DATABASE_PATH
+
+    @field_validator("backup_dir")
+    @classmethod
+    def _strip_backup_dir(cls, v: str) -> str:
+        return (v or "").strip()
+
+    @field_validator("backup_interval_hours")
+    @classmethod
+    def _positive_interval(cls, v: float) -> float:
+        return v if v > 0 else 24.0
 
     # ── Railway auto-detection ────────────────────────────────
     def model_post_init(self, __context) -> None:  # noqa: D105
