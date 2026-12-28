@@ -6,9 +6,7 @@
 # optionally INITIAL_ADMIN_ID / DATABASE_PATH) in the Railway Variables tab.
 
 [build]
-builder = "NIXPACKS"
-# `python -m pip` — the python312 nix package ships no bare `pip` on PATH.
-buildCommand = "python -m pip install -r requirements.txt"
+builder = "RAILPACK"
 
 [deploy]
 startCommand = "python main.py"
