@@ -48,7 +48,14 @@ def create_dispatcher() -> Dispatcher:
 
 
 async def run_bot(stop_event: asyncio.Event) -> None:
-    """Long-poll the Telegram API until ``stop_event`` is set."""
+    """Long-poll the Telegram API until ``stop_event`` is set.
+
+    On shutdown the polling task is cancelled and awaited so aiogram finishes
+    its in-flight ``getUpdates`` call. That releases the bot's update lock
+    before the process exits, which is what prevents
+    ``TelegramConflictError: terminated by other getUpdates request`` when the
+    replacement container starts on a Railway redeploy.
+    """
     bot = create_bot()
     dispatcher = create_dispatcher()
 
@@ -81,9 +88,20 @@ async def run_bot(stop_event: asyncio.Event) -> None:
             if exc is not None:
                 logger.error("Bot polling stopped with an error: %s", exc)
     finally:
+        # Ask aiogram to stop polling, then wait for the task to unwind so the
+        # long-poll request is released before the process exits.
         try:
             await dispatcher.stop_polling()
         except Exception:  # pragma: no cover - best effort shutdown
             pass
+        if not polling_task.done():
+            polling_task.cancel()
+        try:
+            await asyncio.wait_for(polling_task, timeout=5.0)
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            pass
+        except Exception:  # pragma: no cover - shutdown must never raise
+            logger.debug("Polling task ended with an error during shutdown.")
+        # Close the HTTP session last so no request is left dangling.
         await bot.session.close()
         logger.info("Telegram bot stopped.")

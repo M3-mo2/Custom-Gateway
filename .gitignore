@@ -1,19 +1,44 @@
-# Environment / secrets
+# ── Secrets ───────────────────────────────────────────────────
+# Local environment file — never commit real tokens.
 .env
+.env.*
+!.env.example
 
-# Local database
-gateway.db
-gateway.db-wal
-gateway.db-shm
+# ── Local databases ───────────────────────────────────────────
+# Any SQLite file plus its WAL/SHM companions, wherever they live.
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
 
-# Python
+# ── Python ────────────────────────────────────────────────────
 __pycache__/
 *.py[cod]
+*$py.class
 *.egg-info/
+.eggs/
+build/
+dist/
 .venv/
 venv/
+env/
+ENV/
 
-# Tooling
+# ── Tooling / editors ─────────────────────────────────────────
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+htmlcov/
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# ── Railway / local runtime ───────────────────────────────────
+railway.json
+.logs/
+*.log

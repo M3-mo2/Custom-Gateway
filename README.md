@@ -465,15 +465,50 @@ print(reply.choices[0].message.content)
 | `TELEGRAM_BOT_TOKEN` | — | BotFather token; bot is skipped if unset |
 | `INITIAL_ADMIN_ID` | `6508129575` | bootstrap super-admin Telegram ID |
 | `GATEWAY_HOST` | `0.0.0.0` | bind address |
-| `GATEWAY_PORT` | `8080` | bind port |
-| `GATEWAY_PUBLIC_URL` | `http://0.0.0.0:8080` | URL shown to clients in the bot |
-| `DATABASE_PATH` | `gateway.db` | SQLite file |
+| `GATEWAY_PORT` | `8080` | bind port (falls back to Railway's `PORT`) |
+| `GATEWAY_PUBLIC_URL` | derived | URL shown to clients in the bot (derived from `RAILWAY_PUBLIC_DOMAIN` on Railway) |
+| `DATABASE_PATH` | `gateway.db` | SQLite file (parent directory created on demand) |
 | `COOLDOWN_RATE_LIMIT_SECONDS` | `60` | cooldown after HTTP 429 |
 | `COOLDOWN_SERVER_ERROR_SECONDS` | `30` | cooldown after 5xx / timeout |
 | `COOLDOWN_AUTH_ERROR_SECONDS` | `600` | cooldown after 401/403 |
 | `UPSTREAM_TIMEOUT_SECONDS` | `120` | per-request upstream timeout |
 | `MAX_RETRY_ATTEMPTS` | `5` | key attempts per gateway request |
 | `LOG_LEVEL` | `INFO` | logging verbosity |
+
+---
+
+## 5.1 Deploying on Railway
+
+The repository ships a zero-config Railway setup. `railway.toml` pins the
+build (`NIXPACKS`), the start command (`python main.py`), the health check
+(`/health`, 120 s timeout) and an `ON_FAILURE` restart policy; `nixpacks.toml`
+pins Python 3.12 and installs `requirements.txt`.
+
+1. Create a Railway service from the repo (Railway reads `railway.toml`).
+2. In **Variables**, set `TELEGRAM_BOT_TOKEN` (required for the bot). Optionally
+   set `INITIAL_ADMIN_ID`.
+3. Attach a **Volume** mounted at `/data` and set `DATABASE_PATH=/data/gateway.db`
+   so the SQLite file survives redeploys. The parent directory is created on
+   first boot, so no manual `mkdir` is needed.
+4. Deploy. Railway injects `PORT` and `RAILWAY_PUBLIC_DOMAIN`; the app picks
+   both up automatically:
+
+   - `GATEWAY_PORT` (if set) beats `PORT`, which beats the `8080` default.
+   - `GATEWAY_PUBLIC_URL` (if set) beats `https://$RAILWAY_PUBLIC_DOMAIN`,
+     which beats the local `http://0.0.0.0:<port>` fallback.
+
+   Do **not** copy `GATEWAY_PORT` / `GATEWAY_PUBLIC_URL` from a local `.env`
+   into Railway — they would override the injected values.
+
+On redeploy Railway sends `SIGTERM`. The lifespan shutdown stops the bot's
+long-poll (releasing the update lock so the replacement container does not hit
+`TelegramConflictError`), checkpoints the SQLite WAL and exits 0.
+
+Verify the whole deployment contract locally with:
+
+```bash
+python scripts/deploy_test.py       # 49 checks — PORT/URL/DB-dir/config files + real SIGTERM boot
+```
 
 ---
 
@@ -488,9 +523,11 @@ python scripts/bot_test.py          # 143 checks — handler + FSM flows, proxy 
 python scripts/concurrency_test.py  #  12 checks — 60 parallel requests under WAL
 python scripts/proxy_e2e_test.py    #  35 checks — real authenticated HTTP proxy, sticky routing
 python scripts/rtl_audit.py         #  38 Arabic screens — RTL/BiDi formatting audit
+python scripts/deploy_test.py       #  49 checks — Railway PORT/URL/volume + real SIGTERM shutdown
 ```
 
-Latest run: **111/111**, **143/143**, **12/12**, **35/35**, **38/38** passing.
+Latest run: **111/111**, **143/143**, **12/12**, **35/35**, **38/38**, **49/49**
+passing.
 
 The proxy suite starts a real forwarding proxy that requires Basic auth and
 asserts that gateway traffic actually traverses it, that the same proxy is

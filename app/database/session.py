@@ -88,7 +88,11 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
 
 
 async def init_database() -> None:
-    """Create all tables if they do not exist, then sync additive columns."""
+    """Create the database directory, tables and additive columns."""
+    # A Railway Volume mounted at /data starts empty; make sure the parent
+    # directory exists before SQLite tries to create the file.
+    settings.ensure_database_directory()
+
     engine = get_engine()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

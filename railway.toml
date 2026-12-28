@@ -1,0 +1,23 @@
+# Railway deployment configuration
+# Docs: https://docs.railway.com/reference/config-as-code
+#
+# Zero-config: Railway injects PORT and RAILWAY_PUBLIC_DOMAIN at runtime, and
+# app/config.py picks both up automatically. Set only TELEGRAM_BOT_TOKEN (and
+# optionally INITIAL_ADMIN_ID / DATABASE_PATH) in the Railway Variables tab.
+
+[build]
+builder = "NIXPACKS"
+buildCommand = "pip install -r requirements.txt"
+
+[deploy]
+startCommand = "python main.py"
+# Railway polls this until it returns 200 before routing traffic to the service.
+healthcheckPath = "/health"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 10
+
+[deploy.env]
+# Railway provides PORT dynamically; the app reads it when GATEWAY_PORT is unset.
+# Bind to all interfaces so Railway's proxy can reach the container.
+GATEWAY_HOST = "0.0.0.0"
