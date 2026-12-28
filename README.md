@@ -320,7 +320,7 @@ Constraints: `UNIQUE(provider_id, model_id)`, index on `model_id`.
 
 ```bash
 # 1. Install dependencies
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 
 # 2. Configure (set TELEGRAM_BOT_TOKEN; INITIAL_ADMIN_ID defaults to 6508129575)
 cp .env.example .env && nano .env

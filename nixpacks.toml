@@ -6,7 +6,9 @@
 nixPkgs = ["python312", "gcc"]
 
 [phases.install]
-cmds = ["pip install --upgrade pip", "pip install -r requirements.txt"]
+# Use `python -m pip` (never a bare `pip`): the python312 nix package does not
+# put a `pip` binary on PATH, so `pip install ...` fails with exit code 127.
+cmds = ["python -m pip install --upgrade pip", "python -m pip install -r requirements.txt"]
 
 [phases.build]
 cmds = ["python -c \"import app; print('build ok')\""]
