@@ -204,10 +204,7 @@ def main() -> int:
     runtime = (ROOT / "runtime.txt").read_text(encoding="utf-8").strip()
     check("runtime.txt pins Python 3.12", runtime.startswith("python-3.12"), runtime)
 
-    nixpacks = (ROOT / "nixpacks.toml").read_text(encoding="utf-8")
-    check("nixpacks.toml pins python312", "python312" in nixpacks)
-    check("nixpacks.toml installs requirements", "requirements.txt" in nixpacks)
-    check("nixpacks.toml starts main.py", 'cmd = "python main.py"' in nixpacks)
+    check("railway.toml uses the Railpack builder", 'builder = "RAILPACK"' in railway_toml)
 
     gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
     for pattern in (".env", "*.db", "*.db-wal", "*.db-shm", "__pycache__/", ".venv/"):

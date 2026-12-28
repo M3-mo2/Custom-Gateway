@@ -480,9 +480,10 @@ print(reply.choices[0].message.content)
 ## 5.1 Deploying on Railway
 
 The repository ships a zero-config Railway setup. `railway.toml` pins the
-build (`NIXPACKS`), the start command (`python main.py`), the health check
-(`/health`, 120 s timeout) and an `ON_FAILURE` restart policy; `nixpacks.toml`
-pins Python 3.12 and installs `requirements.txt`.
+build (`RAILPACK`), the start command (`python main.py`), the health check
+(`/health`, 120 s timeout) and an `ON_FAILURE` restart policy. Railpack reads
+the Python version from `runtime.txt` (`python-3.12`) and installs
+`requirements.txt` automatically.
 
 1. Create a Railway service from the repo (Railway reads `railway.toml`).
 2. In **Variables**, set `TELEGRAM_BOT_TOKEN` (required for the bot). Optionally
