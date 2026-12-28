@@ -1,0 +1,19 @@
+# Environment / secrets
+.env
+
+# Local database
+gateway.db
+gateway.db-wal
+gateway.db-shm
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Tooling
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
