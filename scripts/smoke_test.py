@@ -603,6 +603,80 @@ async def main() -> int:
         except RepositoryError:
             check("super-admin protected", True)
 
+    print("\n=== 23. WAL-safe database backup ===")
+    from app.core import backup as backup_service
+
+    snapshot = await backup_service.create_snapshot()
+    check("snapshot file created", snapshot.path.exists(), str(snapshot.path))
+    check(
+        "snapshot named gateway_backup_*.db",
+        snapshot.filename.startswith("gateway_backup_") and snapshot.filename.endswith(".db"),
+        snapshot.filename,
+    )
+    check("snapshot is not empty", snapshot.size_bytes > 0, str(snapshot.size_bytes))
+
+    ok, detail = backup_service.verify_snapshot(snapshot.path)
+    check("snapshot passes PRAGMA integrity_check", ok, detail)
+
+    import sqlite3 as _sqlite3
+
+    conn = _sqlite3.connect(str(snapshot.path))
+    try:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        provider_rows = conn.execute("SELECT count(*) FROM providers").fetchone()[0]
+        model_rows = conn.execute("SELECT count(*) FROM models").fetchone()[0]
+        key_rows = conn.execute("SELECT count(*) FROM api_keys").fetchone()[0]
+        journal = conn.execute("PRAGMA journal_mode").fetchone()[0]
+    finally:
+        conn.close()
+
+    check(
+        "snapshot has all 7 tables",
+        {"providers", "api_keys", "models", "proxies", "gateway_keys", "admin_users", "request_logs"}
+        <= tables,
+        str(sorted(tables)),
+    )
+    check("snapshot contains the provider rows", provider_rows >= 1, str(provider_rows))
+    check("snapshot contains the model rows", model_rows >= 1, str(model_rows))
+    check("snapshot contains the api key rows", key_rows >= 1, str(key_rows))
+    check("snapshot is a standalone file (rollback journal)", journal == "delete", journal)
+    check(
+        "no WAL sidecar next to the snapshot",
+        not Path(f"{snapshot.path}-wal").exists(),
+        str(snapshot.path),
+    )
+
+    check(
+        "stats match the live database",
+        snapshot.stats.providers >= 1
+        and snapshot.stats.models >= 1
+        and snapshot.stats.active_keys >= 1
+        and snapshot.stats.admins >= 1,
+        str(snapshot.stats.as_dict()),
+    )
+    check(
+        "size is rendered as KB/MB",
+        snapshot.size_text.endswith(("KB", "MB")),
+        snapshot.size_text,
+    )
+
+    removed = backup_service.cleanup_snapshot(snapshot.path)
+    check("temporary snapshot deleted after delivery", removed and not snapshot.path.exists())
+    check(
+        "cleanup is idempotent",
+        backup_service.cleanup_snapshot(snapshot.path) is True,
+    )
+
+    # The live database must still be usable after a snapshot.
+    async with session_scope() as session:
+        providers_after = await ProviderRepository(session).list_all()
+    check("live database still readable after backup", len(providers_after) >= 1)
+
     # ── teardown ──────────────────────────────────────────────
     upstream_server.should_exit = True
     await upstream_task

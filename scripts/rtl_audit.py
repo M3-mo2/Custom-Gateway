@@ -18,6 +18,7 @@ import os
 import re
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,6 +29,7 @@ os.environ["TELEGRAM_BOT_TOKEN"] = ""
 os.environ["INITIAL_ADMIN_ID"] = "6508129575"
 
 from app.bot import texts  # noqa: E402
+from app.core.backup import DatabaseStats  # noqa: E402
 from app.core.tester import TestResult  # noqa: E402
 from app.core.utils import parse_proxy_line  # noqa: E402
 from app.database.repository import (  # noqa: E402
@@ -185,6 +187,29 @@ async def main() -> int:
         ),
         "unbind_confirm": texts.provider_unbind_confirm_text(provider, 2, "ar"),
         "unbind_result": texts.provider_unbind_result_text(provider, 2, "ar"),
+        "backup_menu": texts.backup_menu_text("ar"),
+        "backup_caption": texts.backup_caption_text(
+            created_at=datetime.now(timezone.utc),
+            size_text="112.0 KB",
+            stats=DatabaseStats(
+                providers=1,
+                active_keys=2,
+                models=2,
+                proxies=1,
+                gateway_keys=1,
+                admins=1,
+            ),
+            manual=True,
+            lang="ar",
+        ),
+        "backup_caption_scheduled": texts.backup_caption_text(
+            created_at=datetime.now(timezone.utc),
+            size_text="1.24 MB",
+            stats=DatabaseStats(),
+            manual=False,
+            lang="ar",
+        ),
+        "backup_failed": texts.backup_failed_text("disk full", "ar"),
     }
 
     failures = {name: audit(body) for name, body in screens.items() if audit(body)}

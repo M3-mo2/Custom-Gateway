@@ -473,6 +473,9 @@ print(reply.choices[0].message.content)
 | `COOLDOWN_AUTH_ERROR_SECONDS` | `600` | cooldown after 401/403 |
 | `UPSTREAM_TIMEOUT_SECONDS` | `120` | per-request upstream timeout |
 | `MAX_RETRY_ATTEMPTS` | `5` | key attempts per gateway request |
+| `BACKUP_ENABLED` | `true` | run the 24-hour automatic database backup |
+| `BACKUP_INTERVAL_HOURS` | `24` | hours between automatic backups |
+| `BACKUP_DIR` | system temp | directory for the temporary snapshot |
 | `LOG_LEVEL` | `INFO` | logging verbosity |
 
 ---
@@ -513,21 +516,46 @@ python scripts/deploy_test.py       # 49 checks — PORT/URL/DB-dir/config files
 
 ---
 
+## 5.2 Automatic database backups
+
+Because the database runs in SQLite WAL mode under live traffic, the raw
+`gateway.db` is never copied: `app/core/backup.py` takes the snapshot with
+SQLite's native **Online Backup API** (`sqlite3.Connection.backup`) inside
+`asyncio.to_thread()`, while holding the same in-process write lock the
+gateway writers use. The result is a standalone `.db` file (rollback journal,
+no `-wal`/`-shm` sidecars) written to `BACKUP_DIR` (default: the system temp
+directory).
+
+- **Scheduler.** A lightweight `asyncio` task in FastAPI's lifespan sends a
+  snapshot to every `is_super=True` admin every `BACKUP_INTERVAL_HOURS`
+  (default 24 h). Exceptions are logged and never propagate; the task stops
+  cleanly on `SIGTERM`/`SIGINT`. Disable it with `BACKUP_ENABLED=false`.
+- **Manual backup.** The 📦 Backup button on the main menu (and the `/backup`
+  command) takes a fresh snapshot and uploads it to the requesting admin in
+  private chat. Both are restricted to whitelisted admins by the middleware.
+- **Caption.** Bilingual (EN/AR) with the UTC timestamp, the file size
+  (KB/MB) and the row counts: providers, active keys, models, proxies and
+  gateway keys.
+- **Cleanup.** The temporary snapshot is deleted right after the upload —
+  including when the upload fails — so no disk space is wasted.
+
+---
+
 ## 6. Verification
 
 Five self-contained harnesses exercise the real code paths (fake upstream,
 real gateway, real dispatcher — no network or Telegram token needed):
 
 ```bash
-python scripts/smoke_test.py        # 111 checks — utils, DB, routing, HTTP, SSE, proxy pool
-python scripts/bot_test.py          # 143 checks — handler + FSM flows, proxy UI, i18n
+python scripts/smoke_test.py        # 126 checks — utils, DB, routing, HTTP, SSE, proxy pool, backup
+python scripts/bot_test.py          # 167 checks — handler + FSM flows, proxy UI, i18n, backup UI
 python scripts/concurrency_test.py  #  12 checks — 60 parallel requests under WAL
 python scripts/proxy_e2e_test.py    #  35 checks — real authenticated HTTP proxy, sticky routing
-python scripts/rtl_audit.py         #  38 Arabic screens — RTL/BiDi formatting audit
-python scripts/deploy_test.py       #  49 checks — Railway PORT/URL/volume + real SIGTERM shutdown
+python scripts/rtl_audit.py         #  42 Arabic screens — RTL/BiDi formatting audit
+python scripts/deploy_test.py       #  47 checks — Railway PORT/URL/volume + real SIGTERM shutdown
 ```
 
-Latest run: **111/111**, **143/143**, **12/12**, **35/35**, **38/38**, **49/49**
+Latest run: **126/126**, **167/167**, **12/12**, **35/35**, **42/42**, **47/47**
 passing.
 
 The proxy suite starts a real forwarding proxy that requires Basic auth and

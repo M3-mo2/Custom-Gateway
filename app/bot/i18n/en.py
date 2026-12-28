@@ -60,6 +60,7 @@ EN: dict[str, str] = {
     "menu.dashboard": "📊 Dashboard",
     "menu.admins": "👮 Admins",
     "menu.gateway_info": "🌐 Gateway Info",
+    "menu.backup": "📦 Backup",
     "menu.language": "🌐 Language / اللغة",
     "menu.welcome_title": "🤖 <b>AI Gateway Control Panel</b>",
     "menu.welcome_body": (
@@ -243,6 +244,9 @@ EN: dict[str, str] = {
     "title.add_models": "🧠 <b>Add Models</b>",
     "title.add_admin": "👮 <b>Add Admin</b>",
     "title.delete_provider_confirm": "🗑 <b>Delete provider?</b>",
+    "title.backup": "📦 <b>Database Backup</b>",
+    "title.backup_ready": "📦 <b>Database Backup</b> — {filename}",
+    "title.backup_scheduled": "⏰ <b>Automatic Backup</b>",
 
     # ── field labels ──────────────────────────────────────────
     "field.status": "Status: {value}",
@@ -255,6 +259,15 @@ EN: dict[str, str] = {
     "field.models": "🧠 Models: {active}/{total} active",
     "field.created": "🕒 Created: {value}",
     "field.rr_cursor": "🔄 RR cursor: {value}",
+    "field.backup_time": "🕒 Taken at: {value}",
+    "field.backup_size": "📦 Size: {value}",
+    "field.backup_stats": (
+        "📊 Database: {providers} providers · {keys} active keys · "
+        "{models} models · {proxies} proxies · {gateway_keys} gateway keys"
+    ),
+    "field.backup_interval": "⏰ Schedule: every {hours} h",
+    "field.backup_status": "⚙️ Automatic backup: {value}",
+    "field.backup_last": "🕒 Last backup: {value}",
     "field.name": "Name: {value}",
     "field.provider": "Provider: {value}",
     "field.label": "Label: {value}",
@@ -474,6 +487,36 @@ EN: dict[str, str] = {
         "Your Telegram ID: {id}"
     ),
     "text.admin_denied_alert": "🚫 Access denied.",
+
+    # ── backup ────────────────────────────────────────────────
+    "text.backup_intro": (
+        "A consistent snapshot of the SQLite database, taken with the "
+        "online backup API while the gateway is running."
+    ),
+    "text.backup_delivered": (
+        "The database snapshot was sent to you as a file. "
+        "The temporary copy on the server was deleted."
+    ),
+    "text.backup_scheduled": (
+        "An automatic backup is sent to the super-admin every {hours} hours."
+    ),
+    "text.backup_disabled": "Automatic backups are disabled (BACKUP_ENABLED=false).",
+    "text.backup_manual_hint": "Tap 📦 Backup at any time for a fresh snapshot.",
+    "text.backup_failed": (
+        "❌ <b>Backup failed.</b>\n{error}\n\nThe database was not touched."
+    ),
+    "text.backup_caption": (
+        "📦 <b>Database backup</b>\n"
+        "🕒 Taken at: {time}\n"
+        "📦 Size: {size}\n"
+        "📊 Database: {providers} providers · {keys} active keys · "
+        "{models} models · {proxies} proxies · {gateway_keys} gateway keys"
+    ),
+    "text.backup_caption_scheduled": "⏰ <b>Automatic backup</b>",
+    "text.backup_caption_manual": "👤 <b>Manual backup</b>",
+    "alert.backup_sent": "📦 Backup sent",
+    "alert.backup_failed": "❌ Backup failed",
+    "alert.backup_working": "⏳ Creating snapshot…",
 
     # ── units / misc ──────────────────────────────────────────
     "unit.ms": "{value} ms",

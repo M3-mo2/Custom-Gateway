@@ -24,8 +24,9 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 
-from app.bot.bootstrap import run_bot
+from app.bot.bootstrap import create_bot, run_bot
 from app.config import settings
+from app.core import backup as backup_service
 from app.core.routing import engine
 from app.database.repository import AdminRepository
 from app.database.session import close_database, init_database, session_scope
@@ -69,6 +70,71 @@ async def _cooldown_sweeper(stop_event: asyncio.Event) -> None:
             logger.exception("Cooldown sweep failed")
 
 
+async def _super_admin_ids() -> list[int]:
+    """Every Telegram ID allowed to receive the automatic backup.
+
+    All ``is_super`` admins, plus ``INITIAL_ADMIN_ID`` as a fallback so the
+    backup still has a recipient if the whitelist is empty.
+    """
+    async with session_scope() as session:
+        admins = await AdminRepository(session).list_all()
+    ids = [admin.telegram_id for admin in admins if admin.is_super]
+    if not ids:
+        ids = [settings.initial_admin_id]
+    return ids
+
+
+async def _send_scheduled_backup() -> None:
+    """Create one snapshot and deliver it to every super-admin."""
+    from app.bot.handlers.backup import send_backup_to_chat
+
+    bot = create_bot()
+    try:
+        for telegram_id in await _super_admin_ids():
+            result = await send_backup_to_chat(
+                bot, telegram_id, manual=False, lang="en"
+            )
+            if result is None:
+                logger.error("Scheduled backup could not be delivered to %s", telegram_id)
+            else:
+                logger.info(
+                    "Scheduled backup delivered to %s (%s)",
+                    telegram_id,
+                    result.size_text,
+                )
+    finally:
+        try:
+            await bot.session.close()
+        except Exception:  # pragma: no cover - best effort cleanup
+            pass
+
+
+async def _backup_scheduler(stop_event: asyncio.Event) -> None:
+    """Send a database backup every ``BACKUP_INTERVAL_HOURS`` (default 24 h).
+
+    The loop never lets an exception escape: a failed backup is logged and the
+    next run happens on schedule. It also exits cleanly when ``stop_event`` is
+    set during SIGTERM/SIGINT shutdown.
+    """
+    interval = backup_service.backup_interval_seconds()
+    logger.info(
+        "Backup scheduler started (every %s h).", settings.backup_interval_hours
+    )
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=interval)
+        except asyncio.TimeoutError:
+            pass
+        if stop_event.is_set():
+            break
+        try:
+            await _send_scheduled_backup()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # pragma: no cover - backups must never crash the app
+            logger.exception("Scheduled backup failed")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Start the database, background tasks and the Telegram bot."""
@@ -95,6 +161,14 @@ async def lifespan(_app: FastAPI):
     background.append(
         asyncio.create_task(_cooldown_sweeper(stop_event), name="cooldown-sweeper")
     )
+
+    # 3b. 24-hour database backup (only when the bot can deliver it)
+    if backup_service.backup_enabled() and settings.bot_enabled:
+        background.append(
+            asyncio.create_task(_backup_scheduler(stop_event), name="backup-scheduler")
+        )
+    elif not backup_service.backup_enabled():
+        logger.info("Automatic database backup is disabled (BACKUP_ENABLED=false).")
 
     # 4. Telegram bot — concurrent, same event loop
     if settings.bot_enabled:

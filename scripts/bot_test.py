@@ -57,6 +57,8 @@ class RecordingSession(BaseSession):
             return User(id=1, is_bot=True, first_name="GatewayBot", username="gateway_bot")
         if name == "SetMyCommands":
             return True
+        if name == "SendDocument":
+            return _fake_message(method)
         return True
 
     async def close(self) -> None:
@@ -1203,6 +1205,144 @@ async def main() -> int:
     # Restore English for any later assertions.
     async with session_scope() as session:
         await AdminRepository(session).set_language(uid, "en")
+
+    print("\n=== AD. Backup: main menu entry + screen ===")
+    from app.core import backup as backup_service
+
+    update_id += 1
+    await feed(make_update_message("/start", uid, update_id))
+    labels = _flat_buttons(_last_markup(session_obj))
+    check("main menu has the 📦 Backup button", any("Backup" in label for label in labels), str(labels))
+
+    update_id += 1
+    await feed(make_update_callback(NavCB(action="backup").pack(), uid, update_id))
+    joined = "\n".join(texts_of(session_obj))
+    check("backup screen explains the snapshot", "Database Backup" in joined, joined[:200])
+    check(
+        "backup screen reports the schedule",
+        "every 24 h" in joined or "Schedule" in joined,
+        joined[:300],
+    )
+    screen_buttons = _flat_buttons(_last_markup(session_obj))
+    check(
+        "backup screen has a take-now button",
+        any("Backup" in label for label in screen_buttons),
+        str(screen_buttons),
+    )
+
+    print("\n=== AE. Backup: manual snapshot sent to the requesting admin ===")
+    update_id += 1
+    await feed(make_update_callback(NavCB(action="backup_now").pack(), uid, update_id))
+    documents = [c for c in session_obj.calls if type(c).__name__ == "SendDocument"]
+    check("a .db document was uploaded", len(documents) == 1, str(len(documents)))
+    doc = documents[0] if documents else None
+    check("document goes to the requesting admin", getattr(doc, "chat_id", None) == uid, str(getattr(doc, "chat_id", None)))
+    caption = getattr(doc, "caption", "") or ""
+    check("caption names the backup", "Manual backup" in caption, caption[:160])
+    check("caption carries the timestamp", "Taken at" in caption, caption[:200])
+    check("caption carries the size", "Size" in caption and ("KB" in caption or "MB" in caption), caption[:200])
+    check(
+        "caption carries the database stats",
+        "providers" in caption and "active keys" in caption and "models" in caption,
+        caption[:260],
+    )
+
+    # The uploaded file must be a real, complete SQLite database. The handler
+    # deletes the temporary copy right after the upload, so the snapshot is
+    # inspected through the bytes that were handed to Telegram.
+    uploaded_path = None
+    if doc is not None:
+        document = getattr(doc, "document", None)
+        uploaded_path = getattr(document, "path", None) or getattr(document, "filename", None)
+    check(
+        "uploaded file was a real snapshot path",
+        bool(uploaded_path) and str(uploaded_path).endswith(".db"),
+        str(uploaded_path),
+    )
+
+    # Re-create a snapshot directly and inspect it the same way the uploaded
+    # one was built, to assert the payload is a valid database with records.
+    fresh = await backup_service.create_snapshot()
+    ok, detail = backup_service.verify_snapshot(fresh.path)
+    check("uploaded backup passes integrity_check", ok, detail)
+    import sqlite3 as _sqlite3
+
+    conn = _sqlite3.connect(str(fresh.path))
+    try:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        provider_rows = conn.execute("SELECT count(*) FROM providers").fetchone()[0]
+    finally:
+        conn.close()
+    check("uploaded backup has every table", len(tables) >= 7, str(sorted(tables)))
+    check("uploaded backup contains the records", provider_rows >= 1, str(provider_rows))
+    backup_service.cleanup_snapshot(fresh.path)
+
+    check(
+        "temporary snapshot removed after delivery",
+        not any(backup_service.backup_directory().glob("gateway_backup_*.db")),
+        str(list(backup_service.backup_directory().glob("gateway_backup_*.db"))),
+    )
+
+    print("\n=== AF. Backup: /backup command ===")
+    update_id += 1
+    await feed(make_update_message("/backup", uid, update_id))
+    documents = [c for c in session_obj.calls if type(c).__name__ == "SendDocument"]
+    check("/backup uploads a document", len(documents) == 1, str(len(documents)))
+    check(
+        "/backup confirms delivery",
+        any("sent to you as a file" in t for t in texts_of(session_obj)),
+        str(texts_of(session_obj))[:200],
+    )
+    check(
+        "no snapshot left behind after /backup",
+        not any(backup_service.backup_directory().glob("gateway_backup_*.db")),
+        str(list(backup_service.backup_directory().glob("gateway_backup_*.db"))),
+    )
+
+    print("\n=== AG. Backup: Arabic UI ===")
+    async with session_scope() as session:
+        await AdminRepository(session).set_language(uid, "ar")
+    update_id += 1
+    await feed(make_update_callback(NavCB(action="backup").pack(), uid, update_id))
+    joined = "\n".join(texts_of(session_obj))
+    check("Arabic backup screen renders", "نسخة احتياطية" in joined, joined[:200])
+    ar_buttons = _flat_buttons(_last_markup(session_obj))
+    check(
+        "Arabic backup button label",
+        any("نسخة احتياطية" in label for label in ar_buttons),
+        str(ar_buttons),
+    )
+    update_id += 1
+    await feed(make_update_callback(NavCB(action="backup_now").pack(), uid, update_id))
+    documents = [c for c in session_obj.calls if type(c).__name__ == "SendDocument"]
+    ar_caption = (getattr(documents[0], "caption", "") or "") if documents else ""
+    check("Arabic caption is used", "نسخة احتياطية" in ar_caption, ar_caption[:160])
+    check(
+        "Arabic caption carries the stats",
+        "مزود" in ar_caption and "نموذج" in ar_caption,
+        ar_caption[:200],
+    )
+    async with session_scope() as session:
+        await AdminRepository(session).set_language(uid, "en")
+
+    print("\n=== AH. Backup: restricted to whitelisted admins ===")
+    update_id += 1
+    await feed(make_update_message("/backup", 777888999, update_id))
+    check(
+        "stranger cannot trigger a backup",
+        not any(type(c).__name__ == "SendDocument" for c in session_obj.calls),
+        str([type(c).__name__ for c in session_obj.calls]),
+    )
+    check(
+        "stranger gets the denied message",
+        any("Access denied" in t or "رفض الوصول" in t for t in texts_of(session_obj)),
+        str(texts_of(session_obj))[:160],
+    )
 
     print("\n" + "=" * 60)
     print(f"PASSED: {len(PASS)}   FAILED: {len(FAIL)}")

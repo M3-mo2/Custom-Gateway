@@ -84,7 +84,20 @@ def main_menu_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
         _btn(t("menu.admins", lang), NavCB(action="admins").pack()),
         _btn(t("menu.gateway_info", lang), NavCB(action="gateway_info").pack()),
     )
-    builder.row(_btn(t("menu.language", lang), NavCB(action="language").pack()))
+    builder.row(
+        _btn(t("menu.backup", lang), NavCB(action="backup").pack()),
+        _btn(t("menu.language", lang), NavCB(action="language").pack()),
+    )
+    return builder.as_markup()
+
+
+def backup_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
+    """📦 Backup screen: take a snapshot now, or go back."""
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        _btn(t("menu.backup", lang), NavCB(action="backup_now").pack()),
+        _btn(t("common.back", lang), NavCB(action="home").pack()),
+    )
     return builder.as_markup()
 
 
