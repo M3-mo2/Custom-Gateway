@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.core.adapters import UpstreamError, get_adapter
 from app.core.routing import RoutingError, engine
@@ -30,6 +30,11 @@ class TestResult:
     key_used: str
     response_text: str
     error: str | None = None
+    failure_cause: str | None = None
+    failure_details: list[str] = field(default_factory=list)
+    key_id: int | None = None
+    proxy_id: int | None = None
+    cooldown_seconds: int | None = None
 
 
 async def test_model(model_pk: int) -> TestResult:
@@ -68,6 +73,7 @@ async def test_model(model_pk: int) -> TestResult:
     except RoutingError as exc:
         latency_ms = int((time.perf_counter() - started) * 1000)
         await _record(model_pk, ok=False, latency_ms=latency_ms)
+        diagnosis = exc.diagnosis
         return TestResult(
             ok=False,
             model_id=model_id,
@@ -77,6 +83,11 @@ async def test_model(model_pk: int) -> TestResult:
             key_used="—",
             response_text="",
             error=exc.message,
+            failure_cause=diagnosis.cause if diagnosis else None,
+            failure_details=list(diagnosis.details) if diagnosis else [],
+            key_id=diagnosis.key_id if diagnosis else None,
+            proxy_id=diagnosis.proxy_id if diagnosis else None,
+            cooldown_seconds=diagnosis.cooldown_seconds if diagnosis else None,
         )
     except Exception as exc:  # pragma: no cover - defensive
         latency_ms = int((time.perf_counter() - started) * 1000)

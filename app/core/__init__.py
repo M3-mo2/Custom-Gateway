@@ -11,13 +11,20 @@ from app.core.adapters import (
 )
 from app.core.routing import Attempt, RoutedResult, RoutingEngine, RoutingError, RouteTarget, engine
 from app.core.strategies import (
+    CAUSE_API_KEY,
+    CAUSE_MISSING_KEYS,
+    CAUSE_PROXY,
+    KeyRejection,
     KeySelectionStrategy,
     RoundRobinStrategy,
+    RoutingDiagnosis,
     SequentialStrategy,
     available_strategies,
+    diagnose_provider,
     get_strategy,
     is_usable,
     register_strategy,
+    rejection_for_key,
 )
 from app.core.tester import TEST_PROMPT, TestResult, quick_validate_key, test_model
 from app.core.utils import (
@@ -33,13 +40,18 @@ from app.core.utils import (
 
 __all__ = [
     "Attempt",
+    "CAUSE_API_KEY",
+    "CAUSE_MISSING_KEYS",
+    "CAUSE_PROXY",
     "ChatResult",
+    "KeyRejection",
     "KeySelectionStrategy",
     "OpenAICompatibleAdapter",
     "ProviderAdapter",
     "RoutedResult",
     "RouteTarget",
     "RoundRobinStrategy",
+    "RoutingDiagnosis",
     "RoutingEngine",
     "RoutingError",
     "SequentialStrategy",
@@ -48,6 +60,7 @@ __all__ = [
     "UpstreamError",
     "available_adapters",
     "available_strategies",
+    "diagnose_provider",
     "engine",
     "get_adapter",
     "get_strategy",
@@ -58,6 +71,7 @@ __all__ = [
     "normalize_proxy_url",
     "quick_validate_key",
     "register_adapter",
+    "rejection_for_key",
     "register_strategy",
     "status_badge",
     "status_dot",
