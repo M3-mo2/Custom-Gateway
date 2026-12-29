@@ -132,6 +132,52 @@ async def _provider_name(provider_id: int) -> str:
         return provider.name if provider else "—"
 
 
+async def verify_proxy_with_model(
+    *,
+    base_url: str,
+    api_path: str,
+    api_key: str,
+    model_id: str,
+    upstream_model_id: str | None = None,
+    proxy_url: str,
+) -> tuple[bool, bool, str, int]:
+    """Verify a candidate proxy with a real model request before binding.
+
+    Returns ``(ok, proxy_fault, detail, latency_ms)``. ``proxy_fault`` is True
+    when the failure happened on the proxy/transport leg (so the proxy can be
+    marked faulty); an upstream HTTP error means the tunnel worked.
+    """
+    adapter = get_adapter()
+    payload = {
+        "model": model_id,
+        "messages": [{"role": "user", "content": TEST_PROMPT}],
+        "max_tokens": 16,
+        "temperature": 0,
+        "stream": False,
+    }
+    started = time.perf_counter()
+    try:
+        data, status_code, latency_ms = await adapter.chat_completion(
+            base_url=base_url,
+            api_path=api_path,
+            api_key=api_key,
+            payload=payload,
+            model_id=upstream_model_id or model_id,
+            proxy_url=proxy_url,
+        )
+    except UpstreamError as exc:
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        proxy_fault = exc.status_code is None or exc.status_code >= 500
+        return (
+            False,
+            proxy_fault,
+            f"{exc.message} (key {mask_key(api_key)})",
+            latency_ms,
+        )
+    text = adapter.extract_text(data)
+    return True, False, text or "(empty response)", latency_ms
+
+
 async def quick_validate_key(
     *,
     base_url: str,

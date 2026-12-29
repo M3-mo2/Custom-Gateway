@@ -11,6 +11,7 @@ from typing import Any
 from app.config import settings
 from app.core.adapters import UpstreamError, get_adapter
 from app.core.strategies import (
+    CAUSE_PROXY,
     RoutingDiagnosis,
     diagnose_provider,
     get_strategy,
@@ -261,6 +262,8 @@ class RoutingEngine:
             )
 
         await self._record_model_failure(target.model.id)
+        if diagnosis is None:
+            diagnosis = await self._diagnose_proxy_failure(provider.id)
         if diagnosis is not None:
             raise RoutingError(
                 diagnosis.summary,
@@ -354,6 +357,8 @@ class RoutingEngine:
             return iterator, masked, provider.name
 
         await self._record_model_failure(target.model.id)
+        if diagnosis is None:
+            diagnosis = await self._diagnose_proxy_failure(provider.id)
         if diagnosis is not None:
             raise RoutingError(
                 diagnosis.summary,
@@ -365,6 +370,19 @@ class RoutingEngine:
             f"All API keys failed for model '{model_id}'. Last error: {last_error}",
             status_code=502,
         )
+
+    async def _diagnose_proxy_failure(
+        self, provider_id: int
+    ) -> RoutingDiagnosis | None:
+        """Explain a failed attempt when the bound proxy is the real cause."""
+        async with session_scope() as session:
+            provider = await ProviderRepository(session).get(provider_id)
+            if provider is None:
+                return None
+            diagnosis = diagnose_provider(provider)
+        if diagnosis.cause == CAUSE_PROXY:
+            return diagnosis
+        return None
 
     # ── bookkeeping ───────────────────────────────────────────
     async def _record_success(

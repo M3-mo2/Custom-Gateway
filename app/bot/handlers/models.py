@@ -10,11 +10,17 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from app.bot import keyboards, texts
-from app.bot.callbacks import ModelCB, ProviderCB
+from app.bot.callbacks import ModelCB, ProviderCB, TestCB
 from app.bot.i18n import code, escape as _esc, t
 from app.bot.states import ModelStates
-from app.core.tester import TEST_PROMPT, test_model
-from app.database.repository import ModelRepository, ProviderRepository
+from app.core.tester import TEST_PROMPT, test_model, verify_proxy_with_model
+from app.core.utils import mask_key
+from app.database.repository import (
+    ApiKeyRepository,
+    ModelRepository,
+    ProviderRepository,
+    ProxyRepository,
+)
 from app.database.session import session_scope
 
 logger = logging.getLogger(__name__)
@@ -250,5 +256,206 @@ async def cb_test_model(
     await _edit(
         callback,
         texts.test_result_text(result, lang),
-        keyboards.model_detail_keyboard(model, provider.id, lang),
+        keyboards.test_result_keyboard(result, model, provider.id, lang),
+    )
+
+
+# ── proxy recovery picker (from a proxy-caused test failure) ──
+PROXY_PICK_PAGE_SIZE = 8
+
+
+def _proxy_is_healthy(proxy) -> bool:
+    return proxy.last_check_ok is not False and not (proxy.last_error or "").strip()
+
+
+@router.callback_query(TestCB.filter(F.action == "noop"))
+async def cb_test_noop(callback: CallbackQuery) -> None:
+    await callback.answer()
+
+
+@router.callback_query(TestCB.filter(F.action == "proxy_pick"))
+async def cb_proxy_pick(
+    callback: CallbackQuery,
+    callback_data: TestCB,
+    state: FSMContext,
+    lang: str = "en",
+) -> None:
+    """Show healthy available proxies to replace a failing bound proxy."""
+    await state.clear()
+    async with session_scope() as session:
+        provider = await ProviderRepository(session).get(callback_data.provider_id)
+        model = await ModelRepository(session).get(callback_data.model_pk)
+        key = await ApiKeyRepository(session).get(callback_data.key_id)
+        current = None
+        if key is not None and key.proxy_id is not None:
+            current = await ProxyRepository(session).get(key.proxy_id)
+        available = await ProxyRepository(session).list_available()
+    if provider is None or model is None or key is None:
+        await callback.answer(t("common.not_found_model", lang), show_alert=True)
+        return
+
+    healthy = [proxy for proxy in available if _proxy_is_healthy(proxy)]
+    skipped = len(available) - len(healthy)
+    total = len(healthy)
+    total_pages = max(1, (total + PROXY_PICK_PAGE_SIZE - 1) // PROXY_PICK_PAGE_SIZE)
+    page = min(max(0, callback_data.page), total_pages - 1)
+    start = page * PROXY_PICK_PAGE_SIZE
+    page_items = healthy[start : start + PROXY_PICK_PAGE_SIZE]
+
+    await _edit(
+        callback,
+        texts.proxy_picker_text(
+            provider,
+            key,
+            current,
+            healthy_total=total,
+            skipped=skipped,
+            page=page,
+            total_pages=total_pages,
+            lang=lang,
+        ),
+        keyboards.proxy_picker_keyboard(
+            page_items,
+            model_pk=model.id,
+            provider_id=provider.id,
+            key_id=key.id,
+            page=page,
+            total_pages=total_pages,
+            lang=lang,
+        ),
+    )
+    await callback.answer()
+
+
+@router.callback_query(TestCB.filter(F.action == "proxy_try"))
+async def cb_proxy_try(
+    callback: CallbackQuery,
+    callback_data: TestCB,
+    lang: str = "en",
+) -> None:
+    """Verify a candidate proxy end-to-end, bind it, then retest the model."""
+    await callback.answer(t("prompt.proxy_verify_running", lang))
+
+    async with session_scope() as session:
+        provider = await ProviderRepository(session).get(callback_data.provider_id)
+        model = await ModelRepository(session).get(callback_data.model_pk)
+        key = await ApiKeyRepository(session).get(callback_data.key_id)
+        proxy = await ProxyRepository(session).get(callback_data.proxy_id)
+    if provider is None or model is None or key is None:
+        await callback.answer(t("common.not_found_model", lang), show_alert=True)
+        return
+    if proxy is None or proxy.assigned_key_id not in (None, key.id):
+        await callback.answer(t("common.not_found_proxy", lang), show_alert=True)
+        return
+
+    await _edit(
+        callback,
+        texts.proxy_verify_running_text(proxy, key, provider, lang),
+        None,
+    )
+
+    from app.bot.handlers.proxies import check_proxy
+
+    ok, _latency_ms, detail = await check_proxy(proxy.url)
+    if not ok:
+        async with session_scope() as session:
+            await ProxyRepository(session).record_check(
+                proxy.id, ok=False, error=detail
+            )
+        await _edit(
+            callback,
+            texts.proxy_verify_failed_text(
+                proxy,
+                key,
+                provider,
+                stage="tunnel",
+                detail=detail,
+                lang=lang,
+            ),
+            keyboards.proxy_verify_failed_keyboard(
+                model_pk=model.id,
+                provider_id=provider.id,
+                key_id=key.id,
+                lang=lang,
+            ),
+        )
+        return
+
+    upstream_model_id = model.upstream_model_id or model.model_id
+    ok, proxy_fault, detail, _latency_ms = await verify_proxy_with_model(
+        base_url=provider.base_url,
+        api_path=provider.api_path,
+        api_key=key.key_value,
+        model_id=model.model_id,
+        upstream_model_id=upstream_model_id,
+        proxy_url=proxy.url,
+    )
+    if not ok:
+        async with session_scope() as session:
+            repo = ProxyRepository(session)
+            if proxy_fault:
+                await repo.record_check(proxy.id, ok=False, error=detail)
+            else:
+                await repo.record_check(proxy.id, ok=True)
+        await _edit(
+            callback,
+            texts.proxy_verify_failed_text(
+                proxy,
+                key,
+                provider,
+                stage="provider",
+                detail=detail,
+                lang=lang,
+            ),
+            keyboards.proxy_verify_failed_keyboard(
+                model_pk=model.id,
+                provider_id=provider.id,
+                key_id=key.id,
+                lang=lang,
+            ),
+        )
+        return
+
+    async with session_scope() as session:
+        repo = ProxyRepository(session)
+        await repo.record_check(proxy.id, ok=True)
+        rebound, message = await repo.rebind_key_proxy(key.id, proxy.id)
+    if not rebound:
+        await _edit(
+            callback,
+            texts.proxy_verify_failed_text(
+                proxy,
+                key,
+                provider,
+                stage="provider",
+                detail=message,
+                lang=lang,
+            ),
+            keyboards.proxy_verify_failed_keyboard(
+                model_pk=model.id,
+                provider_id=provider.id,
+                key_id=key.id,
+                lang=lang,
+            ),
+        )
+        return
+
+    result = await test_model(model.id)
+    async with session_scope() as session:
+        provider = await ProviderRepository(session).get(callback_data.provider_id)
+        model = await ModelRepository(session).get(callback_data.model_pk)
+    prefix = t(
+        "text.proxy_rebound_msg",
+        lang,
+        proxy=code(f"#{proxy.id} {proxy.host}:{proxy.port}"),
+        key=code(mask_key(key.key_value)),
+    )
+    if provider is None or model is None:
+        if callback.message is not None:
+            await callback.message.answer(prefix + "\n\n" + texts.test_result_text(result, lang))
+        return
+    await _edit(
+        callback,
+        prefix + "\n\n" + texts.test_result_text(result, lang),
+        keyboards.test_result_keyboard(result, model, provider.id, lang),
     )

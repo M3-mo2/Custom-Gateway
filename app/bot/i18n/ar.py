@@ -126,6 +126,8 @@ AR: dict[str, str] = {
     # ── buttons: models ───────────────────────────────────────
     "btn.add_models": "➕ إضافة نماذج",
     "btn.test_model": "🧪 اختبار النموذج",
+    "btn.test_again": "🧪 إعادة الاختبار",
+    "btn.choose_another_proxy": "🔄 اختيار بروكسي آخر",
     "btn.model_disable": "⏸ تعطيل",
     "btn.model_enable": "▶️ تفعيل",
     "btn.delete": "🗑 حذف",
@@ -285,7 +287,7 @@ AR: dict[str, str] = {
     "field.cause": "السبب: {value}",
     "field.failure_detail": "• التفصيل: {value}",
     "cause.api_key": "🔑 مفتاح API",
-    "cause.proxy": "🌐 البروكسي",
+    "cause.proxy": "🌐 البروكسي (وليس مفتاح API)",
     "cause.missing_keys": "🔑 مفاتيح مفقودة",
     "field.key": "المفتاح: {value}",
     "field.use_as": "استخدمه هكذا: {value}",
@@ -469,6 +471,33 @@ AR: dict[str, str] = {
     "text.test_verdict_ok": "✅ نجح",
     "text.test_verdict_failed": "❌ فشل",
     "text.test_failed_mark": " · 🧪 فشل",
+    "title.proxy_picker": "🌐 <b>اختيار بروكسي بديل</b>",
+    "title.proxy_verifying": "⏳ <b>جارٍ التحقق من البروكسي قبل الربط</b>",
+    "title.proxy_verify_failed": "❌ <b>فشل التحقق من البروكسي</b>",
+    "text.proxy_failure_hint": (
+        "🌐 المشكلة في البروكسي المرتبط — وليست في مفتاح API. "
+        "اختر بروكسيًا بديلًا من الأسفل وسيتم التحقق منه قبل ربطه."
+    ),
+    "text.proxy_picker_hint": (
+        "اضغط على بروكسي من الأسفل. سيتم التحقق منه بطلب حقيقي للنموذج "
+        "قبل ربطه بالمفتاح، ثم تُعاد تجربة النموذج تلقائيًا."
+    ),
+    "text.proxy_picker_empty": (
+        "لا توجد بروكسيات متاحة وسليمة. أضف بروكسيات شغالة للمجمّع "
+        "(أو اختبر/أصلح الفاشلة) أولًا."
+    ),
+    "text.proxy_verify_running": (
+        "1) فحص نفق البروكسي  2) طلب حقيقي للمزود عبره  "
+        "3) الربط وإعادة اختبار النموذج. انتظر قليلًا…"
+    ),
+    "text.proxy_verify_stage_tunnel": "فحص نفق البروكسي",
+    "text.proxy_verify_stage_provider": "طلب المزود عبر البروكسي",
+    "text.proxy_rebound_msg": "✅ تم التحقق من البروكسي {proxy} وربطه بالمفتاح {key}.",
+    "field.current_proxy": "البروكسي الحالي (فاشل): {value}",
+    "field.healthy_candidates": "✅ بروكسيات متاحة وسليمة: {value}",
+    "field.skipped_proxies": "⚠️ بروكسيات فاشلة تم تخطيها: {value}",
+    "field.stage": "المرحلة: {value}",
+    "prompt.proxy_verify_running": "⏳ جارٍ التحقق من البروكسي…",
     "text.key_success_errors": "   ✅ {ok} · ⚠️ {err}",
     "text.key_cooldown_suffix": " · ⏳ انتظار {value}",
     "text.model_counters": "   📈 {req} طلب · ⚠️ {err}{extra}",

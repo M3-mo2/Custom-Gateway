@@ -49,10 +49,14 @@ class AdminCB(CallbackData, prefix="adm"):
 
 
 class TestCB(CallbackData, prefix="tst"):
-    """Model test actions."""
+    """Model test actions, including the proxy recovery picker."""
 
     action: str
     model_pk: int = 0
+    provider_id: int = 0
+    key_id: int = 0
+    proxy_id: int = 0
+    page: int = 0
 
 
 class ProxyCB(CallbackData, prefix="prx"):

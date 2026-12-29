@@ -508,6 +508,46 @@ class ProxyRepository:
         await self.session.flush()
         return True, "Assigned."
 
+    async def rebind_key_proxy(self, key_id: int, proxy_id: int) -> tuple[bool, str]:
+        """Move a key from its current (failing) proxy to another available one.
+
+        The old binding is released back to the pool and the key's health is
+        reset so the freshly verified proxy can be used immediately.
+        """
+        key_result = await self.session.execute(select(ApiKey).where(ApiKey.id == key_id))
+        key_row = key_result.scalar_one_or_none()
+        if key_row is None:
+            return False, "API key not found."
+        proxy = await self.get(proxy_id)
+        if proxy is None:
+            return False, "Proxy not found."
+        if proxy.assigned_key_id not in (None, key_id):
+            return False, "Proxy is already assigned to another key."
+        if key_row.proxy_id == proxy_id:
+            return False, "This key already uses this proxy."
+
+        if key_row.proxy_id is not None:
+            old = await self.get(key_row.proxy_id)
+            if old is not None:
+                old.assigned_key_id = None
+                old.assigned_at = None
+                old.status = ProxyStatus.AVAILABLE
+                old.updated_at = utcnow()
+
+        proxy.assigned_key_id = key_id
+        proxy.assigned_at = utcnow()
+        proxy.status = ProxyStatus.ASSIGNED
+        proxy.updated_at = utcnow()
+        key_row.proxy_id = proxy_id
+        key_row.status = KeyStatus.ACTIVE
+        key_row.cooldown_until = None
+        key_row.consecutive_failures = 0
+        key_row.last_error = None
+        key_row.last_error_code = None
+        key_row.updated_at = utcnow()
+        await self.session.flush()
+        return True, "Rebound to the new proxy."
+
     async def unbind_key(self, key_id: int) -> bool:
         """Release the proxy bound to one key back to the pool."""
         key_result = await self.session.execute(select(ApiKey).where(ApiKey.id == key_id))
@@ -625,6 +665,8 @@ class ProxyRepository:
         }
         if error:
             values["last_error"] = error[:500]
+        elif ok:
+            values["last_error"] = None
         await self.session.execute(
             update(Proxy).where(Proxy.id == proxy_id).values(**values)
         )

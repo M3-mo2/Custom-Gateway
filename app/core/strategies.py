@@ -62,23 +62,11 @@ def _proxy_rejection(key: ApiKey) -> KeyRejection | None:
             proxy_id=proxy_id,
         )
     last_error = (proxy.last_error or "").strip()
-    last_used = getattr(proxy, "last_used_at", None)
-    last_checked = getattr(proxy, "last_checked_at", None)
     failed_check = getattr(proxy, "last_check_ok", None) is False
-    # A failed routing attempt records a proxy error and sets last_used_at.
-    # Treat it as current while it is not older than the last explicit proxy
-    # check (a successful check clears the stale "failing" state).
-    fresh_error = (
-        bool(last_error)
-        and (getattr(proxy, "error_count", 0) or 0)
-        > (getattr(proxy, "success_count", 0) or 0)
-        and (
-            last_checked is None
-            or last_used is None
-            or last_used > last_checked
-        )
-    )
-    if failed_check or fresh_error:
+    # ``last_error`` holds the most recent proxy failure and is cleared by a
+    # successful proxy request or a successful proxy check, so any current
+    # error means the bound proxy is still failing regardless of old successes.
+    if failed_check or last_error:
         reason = last_error or "last proxy check failed"
         return KeyRejection(
             key_id=key.id,

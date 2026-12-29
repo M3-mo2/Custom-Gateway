@@ -18,8 +18,10 @@ from app.bot.callbacks import (
     NavCB,
     ProviderCB,
     ProxyCB,
+    TestCB,
 )
 from app.bot.i18n import t
+from app.core.tester import TestResult
 from app.core.utils import mask_key, status_dot
 from app.database.models import (
     AdminUser,
@@ -360,6 +362,177 @@ def model_detail_keyboard(
         _btn(
             t("common.back", lang),
             ProviderCB(action="models", provider_id=provider_id).pack(),
+        )
+    )
+    return builder.as_markup()
+
+
+def test_result_keyboard(
+    result: TestResult,
+    model: Model,
+    provider_id: int,
+    lang: str = "en",
+) -> InlineKeyboardMarkup:
+    """Actions after a model test: recover from a bad proxy or retest."""
+    builder = InlineKeyboardBuilder()
+    if (
+        not result.ok
+        and result.failure_cause == "proxy"
+        and result.key_id is not None
+    ):
+        builder.row(
+            _btn(
+                t("btn.choose_another_proxy", lang),
+                TestCB(
+                    action="proxy_pick",
+                    model_pk=model.id,
+                    provider_id=provider_id,
+                    key_id=result.key_id,
+                    page=0,
+                ).pack(),
+            )
+        )
+    builder.row(
+        _btn(
+            t("btn.test_again", lang),
+            ModelCB(
+                action="test", model_pk=model.id, provider_id=provider_id
+            ).pack(),
+        )
+    )
+    builder.row(
+        _btn(
+            t("common.back", lang),
+            ModelCB(
+                action="view", model_pk=model.id, provider_id=provider_id
+            ).pack(),
+        )
+    )
+    return builder.as_markup()
+
+
+def proxy_picker_keyboard(
+    proxies: list[Proxy],
+    *,
+    model_pk: int,
+    provider_id: int,
+    key_id: int,
+    page: int,
+    total_pages: int,
+    lang: str = "en",
+) -> InlineKeyboardMarkup:
+    """Interactive candidate proxy list for replacing a failing proxy."""
+    builder = InlineKeyboardBuilder()
+    for proxy in proxies:
+        builder.row(
+            _btn(
+                f"🟢 #{proxy.id} {proxy.host}:{proxy.port}",
+                TestCB(
+                    action="proxy_try",
+                    model_pk=model_pk,
+                    provider_id=provider_id,
+                    key_id=key_id,
+                    proxy_id=proxy.id,
+                    page=page,
+                ).pack(),
+            )
+        )
+
+    if total_pages > 1:
+        nav: list[InlineKeyboardButton] = []
+        if page > 0:
+            nav.append(
+                _btn(
+                    t("btn.prev", lang),
+                    TestCB(
+                        action="proxy_pick",
+                        model_pk=model_pk,
+                        provider_id=provider_id,
+                        key_id=key_id,
+                        page=page - 1,
+                    ).pack(),
+                )
+            )
+        nav.append(
+            _btn(
+                f"· {page + 1}/{total_pages} ·",
+                TestCB(
+                    action="noop",
+                    model_pk=model_pk,
+                    provider_id=provider_id,
+                    key_id=key_id,
+                ).pack(),
+            )
+        )
+        if page < total_pages - 1:
+            nav.append(
+                _btn(
+                    t("btn.next", lang),
+                    TestCB(
+                        action="proxy_pick",
+                        model_pk=model_pk,
+                        provider_id=provider_id,
+                        key_id=key_id,
+                        page=page + 1,
+                    ).pack(),
+                )
+            )
+        builder.row(*nav)
+
+    builder.row(
+        _btn(
+            t("btn.refresh", lang),
+            TestCB(
+                action="proxy_pick",
+                model_pk=model_pk,
+                provider_id=provider_id,
+                key_id=key_id,
+                page=page,
+            ).pack(),
+        ),
+        _btn(
+            t("menu.proxies", lang),
+            ProxyCB(action="menu").pack(),
+        ),
+    )
+    builder.row(
+        _btn(
+            t("common.back", lang),
+            ModelCB(
+                action="view", model_pk=model_pk, provider_id=provider_id
+            ).pack(),
+        )
+    )
+    return builder.as_markup()
+
+
+def proxy_verify_failed_keyboard(
+    *,
+    model_pk: int,
+    provider_id: int,
+    key_id: int,
+    lang: str = "en",
+) -> InlineKeyboardMarkup:
+    """After a candidate fails verification: try another or go back."""
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        _btn(
+            t("btn.choose_another_proxy", lang),
+            TestCB(
+                action="proxy_pick",
+                model_pk=model_pk,
+                provider_id=provider_id,
+                key_id=key_id,
+                page=0,
+            ).pack(),
+        )
+    )
+    builder.row(
+        _btn(
+            t("common.back", lang),
+            ModelCB(
+                action="view", model_pk=model_pk, provider_id=provider_id
+            ).pack(),
         )
     )
     return builder.as_markup()

@@ -134,6 +134,8 @@ EN: dict[str, str] = {
     # ── buttons: models ───────────────────────────────────────
     "btn.add_models": "➕ Add Models",
     "btn.test_model": "🧪 Test Model",
+    "btn.test_again": "🧪 Test Again",
+    "btn.choose_another_proxy": "🔄 Choose Another Proxy",
     "btn.model_disable": "⏸ Disable",
     "btn.model_enable": "▶️ Enable",
     "btn.delete": "🗑 Delete",
@@ -293,7 +295,7 @@ EN: dict[str, str] = {
     "field.cause": "Cause: {value}",
     "field.failure_detail": "• {value}",
     "cause.api_key": "🔑 API Key",
-    "cause.proxy": "🌐 Proxy",
+    "cause.proxy": "🌐 Proxy (not API Key)",
     "cause.missing_keys": "🔑 Missing Keys",
     "field.key": "Key: {value}",
     "field.use_as": "Use it as: {value}",
@@ -477,6 +479,33 @@ EN: dict[str, str] = {
     "text.test_verdict_ok": "✅ OK",
     "text.test_verdict_failed": "❌ Failed",
     "text.test_failed_mark": " · 🧪 failed",
+    "title.proxy_picker": "🌐 <b>Choose a Replacement Proxy</b>",
+    "title.proxy_verifying": "⏳ <b>Verifying a Proxy Before Binding</b>",
+    "title.proxy_verify_failed": "❌ <b>Proxy Verification — Failed</b>",
+    "text.proxy_failure_hint": (
+        "🌐 The bound proxy is the problem — not the API key. "
+        "Choose another proxy below; it will be verified before binding."
+    ),
+    "text.proxy_picker_hint": (
+        "Tap a proxy below. It is verified with a real model request before "
+        "it is bound to the key, then the model is retested automatically."
+    ),
+    "text.proxy_picker_empty": (
+        "No healthy available proxies to try. Add working proxies to the "
+        "pool (or test/reset failing ones) first."
+    ),
+    "text.proxy_verify_running": (
+        "1) proxy tunnel check  2) real provider request through it  "
+        "3) bind + retest model. Please wait…"
+    ),
+    "text.proxy_verify_stage_tunnel": "Proxy tunnel check",
+    "text.proxy_verify_stage_provider": "Provider request through proxy",
+    "text.proxy_rebound_msg": "✅ Verified proxy {proxy} was bound to key {key}.",
+    "field.current_proxy": "Current failing proxy: {value}",
+    "field.healthy_candidates": "✅ Healthy available proxies: {value}",
+    "field.skipped_proxies": "⚠️ Skipped failing proxies: {value}",
+    "field.stage": "Stage: {value}",
+    "prompt.proxy_verify_running": "⏳ Verifying proxy…",
     "text.key_success_errors": "   ✅ {ok} · ⚠️ {err}",
     "text.key_cooldown_suffix": " · ⏳ cooldown {value}",
     "text.model_counters": "   📈 {req} req · ⚠️ {err}{extra}",

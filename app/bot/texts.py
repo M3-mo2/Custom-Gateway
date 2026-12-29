@@ -434,6 +434,8 @@ def test_result_text(result: TestResult, lang: str = "en") -> str:
                 t(cause_key, lang) if cause_key else code(result.failure_cause)
             )
             lines.append(t("field.cause", lang, value=bold(cause_label)))
+            if result.failure_cause == "proxy":
+                lines.append(t("text.proxy_failure_hint", lang))
             details = result.failure_details or (
                 [result.error] if result.error else []
             )
@@ -457,6 +459,111 @@ def test_result_text(result: TestResult, lang: str = "en") -> str:
             )
         )
     return "\n".join(lines)
+
+
+def proxy_picker_text(
+    provider: Provider,
+    key: ApiKey,
+    current_proxy: Proxy | None,
+    *,
+    healthy_total: int,
+    skipped: int,
+    page: int,
+    total_pages: int,
+    lang: str = "en",
+) -> str:
+    """Candidate proxy picker shown after a proxy-caused model failure."""
+    lines = [
+        t("title.proxy_picker", lang),
+        _sep(lang),
+        t("field.provider", lang, value=bold(provider.name)),
+        t("field.key", lang, value=code(mask_key(key.key_value))),
+    ]
+    if current_proxy is not None:
+        lines.append(
+            t(
+                "field.current_proxy",
+                lang,
+                value=code(f"#{current_proxy.id} {current_proxy.host}:{current_proxy.port}"),
+            )
+        )
+    lines.extend(
+        [
+            t("field.healthy_candidates", lang, value=bold(healthy_total)),
+        ]
+    )
+    if skipped:
+        lines.append(t("field.skipped_proxies", lang, value=bold(skipped)))
+    if total_pages > 1:
+        lines.append(
+            t(
+                "field.page_info",
+                lang,
+                page=ltr(page + 1),
+                pages=ltr(total_pages),
+                total=ltr(healthy_total),
+            )
+        )
+    lines.extend([_sep(lang)])
+    if healthy_total == 0:
+        lines.append(t("text.proxy_picker_empty", lang))
+    else:
+        lines.append(t("text.proxy_picker_hint", lang))
+    return "\n".join(lines)
+
+
+def proxy_verify_running_text(
+    proxy: Proxy, key: ApiKey, provider: Provider, lang: str = "en"
+) -> str:
+    """Progress card while a candidate proxy is verified before binding."""
+    return "\n".join(
+        [
+            t("title.proxy_verifying", lang),
+            _sep(lang),
+            t(
+                "field.proxy",
+                lang,
+                value=code(f"#{proxy.id} {proxy.host}:{proxy.port}"),
+            ),
+            t("field.provider", lang, value=bold(provider.name)),
+            t("field.key", lang, value=code(mask_key(key.key_value))),
+            _sep(lang),
+            t("text.proxy_verify_running", lang),
+        ]
+    )
+
+
+def proxy_verify_failed_text(
+    proxy: Proxy,
+    key: ApiKey,
+    provider: Provider,
+    *,
+    stage: str,
+    detail: str,
+    lang: str = "en",
+) -> str:
+    """A candidate proxy failed verification and was not bound."""
+    stage_key = (
+        "text.proxy_verify_stage_tunnel"
+        if stage == "tunnel"
+        else "text.proxy_verify_stage_provider"
+    )
+    return "\n".join(
+        [
+            t("title.proxy_verify_failed", lang),
+            _sep(lang),
+            t(
+                "field.proxy",
+                lang,
+                value=code(f"#{proxy.id} {proxy.host}:{proxy.port}"),
+            ),
+            t("field.provider", lang, value=bold(provider.name)),
+            t("field.key", lang, value=code(mask_key(key.key_value))),
+            t("field.stage", lang, value=bold(t(stage_key, lang))),
+            _sep(lang),
+            t("field.detail", lang, value=code(detail)),
+        ]
+    )
 
 
 # ── gateway keys ──────────────────────────────────────────────
