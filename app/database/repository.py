@@ -775,19 +775,72 @@ class ModelRepository:
         )
         return list(result.scalars().all())
 
+    @staticmethod
+    def _model_name_variants(model_id: str) -> list[str]:
+        """Progressive fallback spellings for a client-supplied model id.
+
+        Clients often prefix the id with their own provider label
+        (``cm/deepseek-v4.1-flash:free``) or a ``models/`` namespace.  The
+        gateway should still find the configured bare model row instead of
+        failing the request.
+        """
+        raw = (model_id or "").strip().lower()
+        variants: list[str] = []
+
+        def add(value: str) -> None:
+            value = value.strip().strip("/")
+            if value and value not in variants:
+                variants.append(value)
+
+        add(raw)
+        current = raw
+        while "/" in current:
+            current = current.split("/", 1)[1]
+            add(current)
+        if raw.startswith("models/"):
+            add(raw[len("models/") :])
+        return variants
+
     async def resolve(self, model_id: str) -> Model | None:
         """Find the active model row matching a requested model ID."""
+        requested = (model_id or "").strip()
+        if not requested:
+            return None
         result = await self.session.execute(
             select(Model)
             .join(Provider, Model.provider_id == Provider.id)
             .where(
-                func.lower(Model.model_id) == model_id.strip().lower(),
+                func.lower(Model.model_id) == requested.lower(),
                 Model.is_active.is_(True),
                 Provider.is_active.is_(True),
             )
             .order_by(Model.id)
         )
-        return result.scalars().first()
+        exact = result.scalars().first()
+        if exact is not None:
+            return exact
+
+        variants = self._model_name_variants(requested)
+        fallback_result = await self.session.execute(
+            select(Model)
+            .join(Provider, Model.provider_id == Provider.id)
+            .where(
+                Model.is_active.is_(True),
+                Provider.is_active.is_(True),
+            )
+            .order_by(Model.id)
+        )
+        rows = list(fallback_result.scalars().all())
+        for variant in variants:
+            for row in rows:
+                if row.model_id.strip().lower() == variant:
+                    return row
+        for variant in variants:
+            for row in rows:
+                upstream = (row.upstream_model_id or "").strip().lower()
+                if upstream and upstream == variant:
+                    return row
+        return None
 
     async def set_active(self, model_pk: int, active: bool) -> Model | None:
         model = await self.get(model_pk)

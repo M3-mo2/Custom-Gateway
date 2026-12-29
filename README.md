@@ -432,6 +432,21 @@ reply = client.chat.completions.create(
 print(reply.choices[0].message.content)
 ```
 
+### Thinking / reasoning controls
+
+Clients can disable thinking with any common dialect (`reasoning_effort: "none"`,
+`reasoning: {"effort": "none"}`, `thinking: {"type": "disabled"}`,
+`enable_thinking: false`, or `chat_template_kwargs.enable_thinking: false`).
+If an upstream rejects the client's dialect with a parameter error, the gateway
+transparently retries with a normalized `reasoning_effort: "none"` payload and
+then with the thinking fields stripped, without marking the API key unhealthy.
+
+Client-side 4xx errors (for example an invalid upstream model id) are returned
+with the upstream message and never trigger key cooldowns.  Invalid-model
+errors are retried automatically against the provider's model list, and model
+ids carrying a client-side provider prefix (for example
+`cm/deepseek-v4.1-flash:free`) resolve to the configured bare model row.
+
 ### Response headers
 
 | Header | Meaning |
