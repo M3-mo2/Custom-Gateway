@@ -10,7 +10,11 @@ from typing import Any
 
 from app.config import settings
 from app.core.adapters import UpstreamError, get_adapter
-from app.core.strategies import get_strategy
+from app.core.strategies import (
+    RoutingDiagnosis,
+    diagnose_provider,
+    get_strategy,
+)
 from app.core.utils import mask_key
 from app.database.models import KeyStatus, Model, Provider
 from app.database.repository import (
@@ -27,11 +31,18 @@ logger = logging.getLogger(__name__)
 class RoutingError(Exception):
     """Raised when a request cannot be routed to any healthy upstream key."""
 
-    def __init__(self, message: str, status_code: int = 503, detail: str | None = None):
+    def __init__(
+        self,
+        message: str,
+        status_code: int = 503,
+        detail: str | None = None,
+        diagnosis: RoutingDiagnosis | None = None,
+    ):
         super().__init__(message)
         self.message = message
         self.status_code = status_code
         self.detail = detail or message
+        self.diagnosis = diagnosis
 
 
 @dataclass(slots=True)
@@ -160,6 +171,7 @@ class RoutingEngine:
         tried: set[int] = set()
         attempt_log: list[Attempt] = []
         last_error: str = "no healthy API key available"
+        diagnosis: RoutingDiagnosis | None = None
         cursor_advanced = False
 
         for attempt_no in range(attempts_left):
@@ -169,6 +181,8 @@ class RoutingEngine:
                     raise RoutingError("Provider disappeared during routing.")
                 candidates = strategy.order(fresh_provider, exclude_ids=tried)
                 if not candidates:
+                    if not tried:
+                        diagnosis = diagnose_provider(fresh_provider)
                     break
                 key = candidates[0]
                 tried.add(key.id)
@@ -247,6 +261,13 @@ class RoutingEngine:
             )
 
         await self._record_model_failure(target.model.id)
+        if diagnosis is not None:
+            raise RoutingError(
+                diagnosis.summary,
+                status_code=502,
+                detail=diagnosis.summary,
+                diagnosis=diagnosis,
+            )
         raise RoutingError(
             f"All API keys failed for model '{model_id}'. Last error: {last_error}",
             status_code=502,
@@ -272,6 +293,7 @@ class RoutingEngine:
 
         tried: set[int] = set()
         last_error = "no healthy API key available"
+        diagnosis: RoutingDiagnosis | None = None
         cursor_advanced = False
 
         for attempt_no in range(attempts_left):
@@ -281,6 +303,8 @@ class RoutingEngine:
                     raise RoutingError("Provider disappeared during routing.")
                 candidates = strategy.order(fresh_provider, exclude_ids=tried)
                 if not candidates:
+                    if not tried:
+                        diagnosis = diagnose_provider(fresh_provider)
                     break
                 key = candidates[0]
                 tried.add(key.id)
@@ -330,6 +354,13 @@ class RoutingEngine:
             return iterator, masked, provider.name
 
         await self._record_model_failure(target.model.id)
+        if diagnosis is not None:
+            raise RoutingError(
+                diagnosis.summary,
+                status_code=502,
+                detail=diagnosis.summary,
+                diagnosis=diagnosis,
+            )
         raise RoutingError(
             f"All API keys failed for model '{model_id}'. Last error: {last_error}",
             status_code=502,
@@ -366,7 +397,11 @@ class RoutingEngine:
                 error_code=error.status_code,
                 cooldown_seconds=cooldown_seconds,
             )
-            if proxy_id is not None:
+            # Attribute transport timeouts/connection errors and 5xx responses
+            # to the proxy; client-side 401/403/429 errors belong to the key.
+            if proxy_id is not None and (
+                error.status_code is None or error.status_code >= 500
+            ):
                 await ProxyRepository(session).record_failure(proxy_id, error.message)
 
     # ── housekeeping ──────────────────────────────────────────

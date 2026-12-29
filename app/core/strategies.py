@@ -9,23 +9,180 @@ engine never needs to change.
 from __future__ import annotations
 
 import logging
+import math
 from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 
 from app.database.models import ApiKey, KeyStatus, Provider, RoutingStrategy, utcnow
 
 logger = logging.getLogger(__name__)
 
+#: Machine-readable root-cause categories surfaced to the bot.
+CAUSE_MISSING_KEYS = "missing_keys"
+CAUSE_API_KEY = "api_key"
+CAUSE_PROXY = "proxy"
+
+
+@dataclass(slots=True)
+class KeyRejection:
+    """Why one API key was skipped by :func:`is_usable`."""
+
+    key_id: int
+    cause: str
+    code: str
+    detail: str
+    cooldown_seconds: int | None = None
+    proxy_id: int | None = None
+
+
+@dataclass(slots=True)
+class RoutingDiagnosis:
+    """Aggregated root-cause report for a provider with no usable keys."""
+
+    cause: str
+    summary: str
+    details: list[str] = field(default_factory=list)
+    key_id: int | None = None
+    proxy_id: int | None = None
+    cooldown_seconds: int | None = None
+
+
+def _proxy_rejection(key: ApiKey) -> KeyRejection | None:
+    """Check the proxy permanently bound to ``key``, if any."""
+    proxy_id = getattr(key, "proxy_id", None)
+    if proxy_id is None:
+        return None
+    proxy = getattr(key, "proxy", None)
+    if proxy is None:
+        return KeyRejection(
+            key_id=key.id,
+            cause=CAUSE_PROXY,
+            code="proxy_missing",
+            detail=f"Proxy #{proxy_id} missing (bound to key #{key.id})",
+            proxy_id=proxy_id,
+        )
+    last_error = (proxy.last_error or "").strip()
+    last_used = getattr(proxy, "last_used_at", None)
+    last_checked = getattr(proxy, "last_checked_at", None)
+    failed_check = getattr(proxy, "last_check_ok", None) is False
+    # A failed routing attempt records a proxy error and sets last_used_at.
+    # Treat it as current while it is not older than the last explicit proxy
+    # check (a successful check clears the stale "failing" state).
+    fresh_error = (
+        bool(last_error)
+        and (getattr(proxy, "error_count", 0) or 0)
+        > (getattr(proxy, "success_count", 0) or 0)
+        and (
+            last_checked is None
+            or last_used is None
+            or last_used > last_checked
+        )
+    )
+    if failed_check or fresh_error:
+        reason = last_error or "last proxy check failed"
+        return KeyRejection(
+            key_id=key.id,
+            cause=CAUSE_PROXY,
+            code="proxy_failing",
+            detail=f"Proxy #{proxy_id} failed: {reason} (bound to key #{key.id})",
+            proxy_id=proxy_id,
+        )
+    return None
+
+
+def rejection_for_key(key: ApiKey, now=None) -> KeyRejection | None:
+    """Return the specific reason ``key`` cannot be used right now, if any."""
+    now = now or utcnow()
+    if key.status == KeyStatus.FAILED:
+        return KeyRejection(
+            key_id=key.id,
+            cause=CAUSE_API_KEY,
+            code="key_failed",
+            detail=f"Key #{key.id} marked as FAILED",
+        )
+    if key.status != KeyStatus.ACTIVE:
+        # Proxy failures are usually the root cause of a cooldown right after
+        # an upstream/proxy error, so report them ahead of the cooldown.
+        proxy_issue = _proxy_rejection(key)
+        if proxy_issue is not None:
+            return proxy_issue
+        if key.status == KeyStatus.RATE_LIMITED:
+            if key.cooldown_until is not None and key.cooldown_until > now:
+                remaining = max(
+                    1, math.ceil((key.cooldown_until - now).total_seconds())
+                )
+                return KeyRejection(
+                    key_id=key.id,
+                    cause=CAUSE_API_KEY,
+                    code="key_rate_limited",
+                    detail=(
+                        f"Key #{key.id} rate-limited "
+                        f"(cooldown {remaining}s remaining)"
+                    ),
+                    cooldown_seconds=remaining,
+                )
+            if key.cooldown_until is None:
+                return KeyRejection(
+                    key_id=key.id,
+                    cause=CAUSE_API_KEY,
+                    code="key_rate_limited",
+                    detail=f"Key #{key.id} rate-limited (no cooldown set)",
+                )
+            # Cooldown elapsed — eligible again; still check for a dead proxy.
+            return _proxy_rejection(key)
+        status = getattr(key.status, "value", key.status)
+        return KeyRejection(
+            key_id=key.id,
+            cause=CAUSE_API_KEY,
+            code="key_inactive",
+            detail=f"Key #{key.id} is {status}",
+        )
+    # ACTIVE key: still unusable when its bound proxy is dead/failing.
+    return _proxy_rejection(key)
+
 
 def is_usable(key: ApiKey, now=None) -> bool:
     """Whether a key may currently be selected for a request."""
+    return rejection_for_key(key, now=now) is None
+
+
+def diagnose_provider(
+    provider: Provider, exclude_ids: set[int] | None = None, now=None
+) -> RoutingDiagnosis:
+    """Explain exactly why a provider currently has no selectable API key."""
+    exclude_ids = exclude_ids or set()
+    keys = [key for key in (provider.keys or []) if key.id not in exclude_ids]
+    if not keys:
+        return RoutingDiagnosis(
+            cause=CAUSE_MISSING_KEYS,
+            summary=f"No keys linked to provider '{provider.name}'",
+        )
     now = now or utcnow()
-    if key.status == KeyStatus.ACTIVE:
-        return True
-    if key.status == KeyStatus.RATE_LIMITED:
-        # Rate-limited keys become eligible again once the cooldown elapses.
-        return key.cooldown_until is not None and key.cooldown_until <= now
-    # FAILED keys require an explicit reset from the bot.
-    return False
+    rejections = [
+        rejection
+        for key in keys
+        if (rejection := rejection_for_key(key, now)) is not None
+    ]
+    if not rejections:
+        return RoutingDiagnosis(
+            cause=CAUSE_API_KEY,
+            summary=f"No healthy API key available for provider '{provider.name}'",
+        )
+    causes = {rejection.cause for rejection in rejections}
+    cause = CAUSE_PROXY if causes == {CAUSE_PROXY} else CAUSE_API_KEY
+    details = [rejection.detail for rejection in rejections]
+    primary = next(
+        (rejection for rejection in rejections if rejection.cause == cause),
+        rejections[0],
+    )
+    return RoutingDiagnosis(
+        cause=cause,
+        summary="No healthy API key available: " + "; ".join(details),
+        details=details,
+        key_id=primary.key_id,
+        proxy_id=primary.proxy_id,
+        cooldown_seconds=primary.cooldown_seconds,
+    )
 
 
 class KeySelectionStrategy(ABC):

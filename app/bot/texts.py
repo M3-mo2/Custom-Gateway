@@ -397,6 +397,13 @@ def models_added_text(
     return "\n".join(lines)
 
 
+_FAILURE_CAUSE_I18N = {
+    "api_key": "cause.api_key",
+    "proxy": "cause.proxy",
+    "missing_keys": "cause.missing_keys",
+}
+
+
 def test_result_text(result: TestResult, lang: str = "en") -> str:
     """Render the output of the live model tester."""
     header = t("title.test_ok" if result.ok else "title.test_failed", lang)
@@ -421,6 +428,27 @@ def test_result_text(result: TestResult, lang: str = "en") -> str:
     if result.ok:
         lines.append(t("field.response", lang, value=code(result.response_text)))
     else:
+        if result.failure_cause:
+            cause_key = _FAILURE_CAUSE_I18N.get(result.failure_cause)
+            cause_label = (
+                t(cause_key, lang) if cause_key else code(result.failure_cause)
+            )
+            lines.append(t("field.cause", lang, value=bold(cause_label)))
+            details = result.failure_details or (
+                [result.error] if result.error else []
+            )
+            for detail in details:
+                lines.append(
+                    t("field.failure_detail", lang, value=code(detail))
+                )
+            if result.cooldown_seconds is not None:
+                lines.append(
+                    t(
+                        "field.cooldown",
+                        lang,
+                        value=bold(unit(result.cooldown_seconds, "s" if lang == "en" else "ثانية")),
+                    )
+                )
         lines.append(
             t(
                 "field.error",

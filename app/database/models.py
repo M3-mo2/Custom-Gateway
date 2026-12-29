@@ -201,6 +201,7 @@ class ApiKey(Base):
     )
 
     provider: Mapped[Provider] = relationship(back_populates="keys")
+    proxy: Mapped["Proxy | None"] = relationship(lazy="selectin")
 
     def __repr__(self) -> str:  # pragma: no cover - debug helper
         return f"<ApiKey id={self.id} provider_id={self.provider_id} status={self.status}>"
