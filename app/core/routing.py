@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -27,6 +28,29 @@ from app.database.repository import (
 from app.database.session import session_scope
 
 logger = logging.getLogger(__name__)
+
+_RETRY_IN_RE = re.compile(
+    r"next request in\s+(?:(\d+)\s*h)?\s*(?:(\d+)\s*min)?\s*(?:(\d+)\s*s)?",
+    re.IGNORECASE,
+)
+_RETRY_AFTER_RE = re.compile(r"retry[-_ ]after[^0-9]{0,12}(\d+)", re.IGNORECASE)
+
+
+def _parse_rate_limit_cooldown(error: UpstreamError) -> int | None:
+    """Extract the provider's requested retry delay (seconds) from a 429."""
+    text = " ".join(part for part in (error.body or "", error.message or "") if part)
+    match = _RETRY_IN_RE.search(text)
+    if match and any(match.groups()):
+        hours, minutes, seconds = (int(g or 0) for g in match.groups())
+        total = hours * 3600 + minutes * 60 + seconds
+        if total > 0:
+            return total
+    match = _RETRY_AFTER_RE.search(text)
+    if match:
+        seconds = int(match.group(1))
+        if seconds > 0:
+            return seconds
+    return None
 
 
 class RoutingError(Exception):
@@ -146,7 +170,11 @@ class RoutingEngine:
         """Map an upstream failure to (key status, cooldown seconds)."""
         code = error.status_code
         if code == 429:
-            return KeyStatus.RATE_LIMITED, settings.cooldown_rate_limit_seconds
+            parsed = _parse_rate_limit_cooldown(error)
+            return (
+                KeyStatus.RATE_LIMITED,
+                parsed if parsed is not None else settings.cooldown_rate_limit_seconds,
+            )
         if code in (401, 403):
             return KeyStatus.FAILED, settings.cooldown_auth_error_seconds
         if code is not None and code >= 500:

@@ -10,12 +10,26 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
+from app.core.utils import humanize_seconds
 from app.database.models import ApiKey, KeyStatus, Provider, RoutingStrategy, utcnow
 
 logger = logging.getLogger(__name__)
+
+_PROVIDER_MESSAGE_RE = re.compile(r'"message"\s*:\s*"([^"]+)"')
+
+
+def _provider_reason(last_error: str | None) -> str | None:
+    """Extract the provider's human message from a stored upstream error."""
+    if not last_error:
+        return None
+    match = _PROVIDER_MESSAGE_RE.search(last_error)
+    if match:
+        return match.group(1)[:200]
+    return None
 
 #: Machine-readable root-cause categories surfaced to the bot.
 CAUSE_MISSING_KEYS = "missing_keys"
@@ -107,14 +121,18 @@ def rejection_for_key(
                 remaining = max(
                     1, math.ceil((key.cooldown_until - now).total_seconds())
                 )
+                detail = (
+                    f"Key #{key.id} rate-limited "
+                    f"(cooldown {humanize_seconds(remaining)} remaining)"
+                )
+                reason = _provider_reason(key.last_error)
+                if reason:
+                    detail += f" — {reason}"
                 return KeyRejection(
                     key_id=key.id,
                     cause=CAUSE_API_KEY,
                     code="key_rate_limited",
-                    detail=(
-                        f"Key #{key.id} rate-limited "
-                        f"(cooldown {remaining}s remaining)"
-                    ),
+                    detail=detail,
                     cooldown_seconds=remaining,
                 )
             if key.cooldown_until is None:

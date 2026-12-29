@@ -448,7 +448,7 @@ def test_result_text(result: TestResult, lang: str = "en") -> str:
                     t(
                         "field.cooldown",
                         lang,
-                        value=bold(unit(result.cooldown_seconds, "s" if lang == "en" else "ثانية")),
+                        value=bold(ltr(humanize_seconds(result.cooldown_seconds))),
                     )
                 )
         lines.append(

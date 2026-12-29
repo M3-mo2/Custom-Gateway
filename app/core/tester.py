@@ -69,9 +69,7 @@ async def test_model(model_pk: int) -> TestResult:
 
     started = time.perf_counter()
     try:
-        result = await engine.route_chat_completion(
-            model_id=model_id, payload=payload, ignore_cooldown=True
-        )
+        result = await engine.route_chat_completion(model_id=model_id, payload=payload)
     except RoutingError as exc:
         latency_ms = int((time.perf_counter() - started) * 1000)
         await _record(model_pk, ok=False, latency_ms=latency_ms)
