@@ -161,8 +161,14 @@ class RoutingEngine:
         model_id: str,
         payload: dict[str, Any],
         max_attempts: int | None = None,
+        ignore_cooldown: bool = False,
     ) -> RoutedResult:
-        """Route a non-streaming chat completion with failover."""
+        """Route a non-streaming chat completion with failover.
+
+        ``ignore_cooldown`` is used by the manual model tester so it performs
+        a real upstream attempt instead of being blocked by an earlier key
+        cooldown.
+        """
         target = await self.resolve_target(model_id)
         provider = target.provider
         adapter = get_adapter()
@@ -180,10 +186,16 @@ class RoutingEngine:
                 fresh_provider = await ProviderRepository(session).get(provider.id)
                 if fresh_provider is None:
                     raise RoutingError("Provider disappeared during routing.")
-                candidates = strategy.order(fresh_provider, exclude_ids=tried)
+                candidates = strategy.order(
+                    fresh_provider,
+                    exclude_ids=tried,
+                    ignore_cooldown=ignore_cooldown,
+                )
                 if not candidates:
                     if not tried:
-                        diagnosis = diagnose_provider(fresh_provider)
+                        diagnosis = diagnose_provider(
+                            fresh_provider, ignore_cooldown=ignore_cooldown
+                        )
                     break
                 key = candidates[0]
                 tried.add(key.id)
@@ -263,7 +275,9 @@ class RoutingEngine:
 
         await self._record_model_failure(target.model.id)
         if diagnosis is None:
-            diagnosis = await self._diagnose_proxy_failure(provider.id)
+            diagnosis = await self._diagnose_proxy_failure(
+                provider.id, ignore_cooldown=ignore_cooldown
+            )
         if diagnosis is not None:
             raise RoutingError(
                 diagnosis.summary,
@@ -372,14 +386,16 @@ class RoutingEngine:
         )
 
     async def _diagnose_proxy_failure(
-        self, provider_id: int
+        self, provider_id: int, *, ignore_cooldown: bool = False
     ) -> RoutingDiagnosis | None:
         """Explain a failed attempt when the bound proxy is the real cause."""
         async with session_scope() as session:
             provider = await ProviderRepository(session).get(provider_id)
             if provider is None:
                 return None
-            diagnosis = diagnose_provider(provider)
+            diagnosis = diagnose_provider(
+                provider, ignore_cooldown=ignore_cooldown
+            )
         if diagnosis.cause == CAUSE_PROXY:
             return diagnosis
         return None

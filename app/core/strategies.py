@@ -78,8 +78,14 @@ def _proxy_rejection(key: ApiKey) -> KeyRejection | None:
     return None
 
 
-def rejection_for_key(key: ApiKey, now=None) -> KeyRejection | None:
-    """Return the specific reason ``key`` cannot be used right now, if any."""
+def rejection_for_key(
+    key: ApiKey, now=None, *, ignore_cooldown: bool = False
+) -> KeyRejection | None:
+    """Return the specific reason ``key`` cannot be used right now, if any.
+
+    ``ignore_cooldown`` lets a manual model test bypass an RATE_LIMITED
+    cooldown and perform a real upstream request instead of being blocked.
+    """
     now = now or utcnow()
     if key.status == KeyStatus.FAILED:
         return KeyRejection(
@@ -95,6 +101,8 @@ def rejection_for_key(key: ApiKey, now=None) -> KeyRejection | None:
         if proxy_issue is not None:
             return proxy_issue
         if key.status == KeyStatus.RATE_LIMITED:
+            if ignore_cooldown:
+                return None
             if key.cooldown_until is not None and key.cooldown_until > now:
                 remaining = max(
                     1, math.ceil((key.cooldown_until - now).total_seconds())
@@ -129,13 +137,17 @@ def rejection_for_key(key: ApiKey, now=None) -> KeyRejection | None:
     return _proxy_rejection(key)
 
 
-def is_usable(key: ApiKey, now=None) -> bool:
+def is_usable(key: ApiKey, now=None, *, ignore_cooldown: bool = False) -> bool:
     """Whether a key may currently be selected for a request."""
-    return rejection_for_key(key, now=now) is None
+    return rejection_for_key(key, now=now, ignore_cooldown=ignore_cooldown) is None
 
 
 def diagnose_provider(
-    provider: Provider, exclude_ids: set[int] | None = None, now=None
+    provider: Provider,
+    exclude_ids: set[int] | None = None,
+    now=None,
+    *,
+    ignore_cooldown: bool = False,
 ) -> RoutingDiagnosis:
     """Explain exactly why a provider currently has no selectable API key."""
     exclude_ids = exclude_ids or set()
@@ -149,7 +161,12 @@ def diagnose_provider(
     rejections = [
         rejection
         for key in keys
-        if (rejection := rejection_for_key(key, now)) is not None
+        if (
+            rejection := rejection_for_key(
+                key, now, ignore_cooldown=ignore_cooldown
+            )
+        )
+        is not None
     ]
     if not rejections:
         return RoutingDiagnosis(
@@ -179,7 +196,13 @@ class KeySelectionStrategy(ABC):
     name: str = "base"
 
     @abstractmethod
-    def order(self, provider: Provider, exclude_ids: set[int] | None = None) -> list[ApiKey]:
+    def order(
+        self,
+        provider: Provider,
+        exclude_ids: set[int] | None = None,
+        *,
+        ignore_cooldown: bool = False,
+    ) -> list[ApiKey]:
         """Return the ordered list of candidate keys for one request."""
 
     @abstractmethod
@@ -192,13 +215,20 @@ class SequentialStrategy(KeySelectionStrategy):
 
     name = RoutingStrategy.SEQUENTIAL.value
 
-    def order(self, provider: Provider, exclude_ids: set[int] | None = None) -> list[ApiKey]:
+    def order(
+        self,
+        provider: Provider,
+        exclude_ids: set[int] | None = None,
+        *,
+        ignore_cooldown: bool = False,
+    ) -> list[ApiKey]:
         exclude_ids = exclude_ids or set()
         now = utcnow()
         candidates = [
             key
             for key in provider.keys
-            if key.id not in exclude_ids and is_usable(key, now)
+            if key.id not in exclude_ids
+            and is_usable(key, now, ignore_cooldown=ignore_cooldown)
         ]
         # Keep insertion order (primary key first) so failover walks the list.
         candidates.sort(key=lambda k: (k.consecutive_failures, k.id))
@@ -214,13 +244,20 @@ class RoundRobinStrategy(KeySelectionStrategy):
 
     name = RoutingStrategy.ROUND_ROBIN.value
 
-    def order(self, provider: Provider, exclude_ids: set[int] | None = None) -> list[ApiKey]:
+    def order(
+        self,
+        provider: Provider,
+        exclude_ids: set[int] | None = None,
+        *,
+        ignore_cooldown: bool = False,
+    ) -> list[ApiKey]:
         exclude_ids = exclude_ids or set()
         now = utcnow()
         usable = [
             key
             for key in provider.keys
-            if key.id not in exclude_ids and is_usable(key, now)
+            if key.id not in exclude_ids
+            and is_usable(key, now, ignore_cooldown=ignore_cooldown)
         ]
         if not usable:
             return []
