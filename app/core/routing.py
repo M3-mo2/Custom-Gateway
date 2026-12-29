@@ -236,7 +236,10 @@ class RoutingEngine:
                         latency_ms=latency_ms,
                     )
                 )
+                body = (exc.body or "").strip()
                 last_error = f"{exc.message} (key {masked})"
+                if body:
+                    last_error += f" — {body[:300]}"
                 logger.warning(
                     "Attempt %d/%d failed for model=%s key=%s status=%s: %s",
                     attempt_no + 1,
@@ -350,7 +353,10 @@ class RoutingEngine:
             except UpstreamError as exc:
                 status, cooldown = self.classify_failure(exc)
                 await self._record_failure(key_id, status, exc, cooldown, proxy_id)
+                body = (exc.body or "").strip()
                 last_error = f"{exc.message} (key {masked})"
+                if body:
+                    last_error += f" — {body[:300]}"
                 logger.warning(
                     "Stream attempt %d/%d failed for model=%s key=%s status=%s",
                     attempt_no + 1,

@@ -13,7 +13,12 @@ from app.bot import keyboards, texts
 from app.bot.callbacks import ModelCB, ProviderCB, TestCB
 from app.bot.i18n import code, escape as _esc, t
 from app.bot.states import ModelStates
-from app.core.tester import TEST_PROMPT, test_model, verify_proxy_with_model
+from app.core.tester import (
+    TEST_PROMPT,
+    TestResult,
+    test_model,
+    verify_proxy_with_model,
+)
 from app.core.utils import mask_key
 from app.database.repository import (
     ApiKeyRepository,
@@ -382,7 +387,7 @@ async def cb_proxy_try(
         return
 
     upstream_model_id = model.upstream_model_id or model.model_id
-    ok, proxy_fault, detail, _latency_ms = await verify_proxy_with_model(
+    ok, proxy_fault, detail, verify_latency_ms = await verify_proxy_with_model(
         base_url=provider.base_url,
         api_path=provider.api_path,
         api_key=key.key_value,
@@ -440,20 +445,28 @@ async def cb_proxy_try(
         )
         return
 
-    result = await test_model(model.id)
+    # The verification above was already a real successful model request;
+    # reuse it so we do not fire a second immediate request (free tiers often
+    # answer the second one with HTTP 429).
     async with session_scope() as session:
-        provider = await ProviderRepository(session).get(callback_data.provider_id)
-        model = await ModelRepository(session).get(callback_data.model_pk)
+        await ModelRepository(session).record_test(
+            model.id, ok=True, latency_ms=verify_latency_ms
+        )
+    result = TestResult(
+        ok=True,
+        model_id=model.model_id,
+        provider_name=provider.name,
+        status_code=200,
+        latency_ms=verify_latency_ms,
+        key_used=mask_key(key.key_value),
+        response_text=(detail or "(empty response)")[:200],
+    )
     prefix = t(
         "text.proxy_rebound_msg",
         lang,
         proxy=code(f"#{proxy.id} {proxy.host}:{proxy.port}"),
         key=code(mask_key(key.key_value)),
     )
-    if provider is None or model is None:
-        if callback.message is not None:
-            await callback.message.answer(prefix + "\n\n" + texts.test_result_text(result, lang))
-        return
     await _edit(
         callback,
         prefix + "\n\n" + texts.test_result_text(result, lang),
