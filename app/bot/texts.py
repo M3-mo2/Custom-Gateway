@@ -451,6 +451,7 @@ def test_result_text(result: TestResult, lang: str = "en") -> str:
                         value=bold(ltr(humanize_seconds(result.cooldown_seconds))),
                     )
                 )
+                lines.append(t("text.key_recovery_hint", lang))
         lines.append(
             t(
                 "field.error",

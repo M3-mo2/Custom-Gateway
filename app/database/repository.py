@@ -291,6 +291,8 @@ class ApiKeyRepository:
                 status=KeyStatus.ACTIVE,
                 cooldown_until=None,
                 consecutive_failures=0,
+                last_error=None,
+                last_error_code=None,
                 success_count=ApiKey.success_count + 1,
                 last_used_at=utcnow(),
                 updated_at=utcnow(),
@@ -322,6 +324,33 @@ class ApiKeyRepository:
                 consecutive_failures=ApiKey.consecutive_failures + 1,
                 error_count=ApiKey.error_count + 1,
                 last_used_at=utcnow(),
+                updated_at=utcnow(),
+            )
+        )
+        await self.session.flush()
+
+    async def mark_probe_failure(
+        self,
+        key_id: int,
+        status: KeyStatus,
+        error: str,
+        error_code: int | None,
+        cooldown_seconds: int,
+    ) -> None:
+        """Record a background probe failure without inflating user-facing counts."""
+        cooldown_until = (
+            utcnow() + timedelta(seconds=cooldown_seconds)
+            if cooldown_seconds > 0
+            else None
+        )
+        await self.session.execute(
+            update(ApiKey)
+            .where(ApiKey.id == key_id)
+            .values(
+                status=status,
+                cooldown_until=cooldown_until,
+                last_error=error[:1000],
+                last_error_code=error_code,
                 updated_at=utcnow(),
             )
         )

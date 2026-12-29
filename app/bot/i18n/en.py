@@ -482,6 +482,10 @@ EN: dict[str, str] = {
     "title.proxy_picker": "🌐 <b>Choose a Replacement Proxy</b>",
     "title.proxy_verifying": "⏳ <b>Verifying a Proxy Before Binding</b>",
     "title.proxy_verify_failed": "❌ <b>Proxy Verification — Failed</b>",
+    "text.key_recovery_hint": (
+        "🤖 Background monitor: this key is rechecked automatically when the "
+        "cooldown ends and reactivated as soon as it works."
+    ),
     "text.proxy_failure_hint": (
         "🌐 The bound proxy is the problem — not the API key. "
         "Choose another proxy below; it will be verified before binding."

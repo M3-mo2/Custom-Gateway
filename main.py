@@ -27,6 +27,7 @@ from fastapi import FastAPI
 from app.bot.bootstrap import create_bot, run_bot
 from app.config import settings
 from app.core import backup as backup_service
+from app.core.recovery import recover_due_keys
 from app.core.routing import engine
 from app.database.repository import AdminRepository
 from app.database.session import close_database, init_database, session_scope
@@ -54,7 +55,7 @@ def configure_logging() -> None:
 
 
 async def _cooldown_sweeper(stop_event: asyncio.Event) -> None:
-    """Periodically promote rate-limited keys whose cooldown has elapsed."""
+    """Probe cooled-down keys in the background and auto-reactivate them."""
     while not stop_event.is_set():
         try:
             await asyncio.wait_for(
@@ -65,9 +66,14 @@ async def _cooldown_sweeper(stop_event: asyncio.Event) -> None:
         if stop_event.is_set():
             break
         try:
-            await engine.release_expired_cooldowns()
+            recovered = await recover_due_keys(engine)
+            if recovered:
+                logger.info(
+                    "Recovered key(s) in background: %s",
+                    ", ".join(f"#{key_id}" for key_id in recovered),
+                )
         except Exception:  # pragma: no cover - housekeeping must never crash
-            logger.exception("Cooldown sweep failed")
+            logger.exception("Key recovery sweep failed")
 
 
 async def _super_admin_ids() -> list[int]:
